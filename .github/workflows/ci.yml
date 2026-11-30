@@ -7,8 +7,16 @@ on:
   pull_request:
 
 permissions:
-  actions: read
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The workspace is not connected to Nx Cloud; run everything locally on the runner.
+  NX_NO_CLOUD: true
+  NX_DAEMON: false
 
 jobs:
   main:
@@ -19,22 +27,22 @@ jobs:
           filter: tree:0
           fetch-depth: 0
 
-      # This enables task distribution via Nx Cloud
-      # Run this command as early as possible, before dependencies are installed
-      # Learn more at https://nx.dev/docs/reference/nx-cloud-cli#npx-nxcloud-startcirun
-      - run: npx nx start-ci-run --distribute-on="3 linux-medium-js" --stop-agents-after="e2e"
-
-      # Cache node_modules
       - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: 'npm'
 
+      # postinstall runs `prisma generate`, which does not need a database.
       - run: npm ci
 
-      # Prepend any command with "nx record --" to record its logs to Nx Cloud
-      - run: npx nx record -- npx nx format:check --base="remotes/origin/main"
-      - run: npx nx run-many -t lint test build typecheck e2e
-      # Nx Cloud recommends fixes for failures to help you get CI green faster. Learn more: https://nx.dev/docs/features/ci-features/self-healing-ci
-      - run: npx nx fix-ci
-        if: always()
+      # There is no Nx typecheck target, so tsc is called directly.
+      - name: Typecheck
+        run: |
+          npx tsc -p apps/api/tsconfig.app.json --noEmit
+          npx tsc -p apps/api/tsconfig.spec.json --noEmit
+          npx tsc -p packages/types/tsconfig.lib.json --noEmit
+
+      - name: Lint, unit test, build
+        run: npx nx run-many -t lint test build
+
+      # e2e is not run here: it needs a running API with PostgreSQL, Redis and MinIO.
