@@ -1,6 +1,6 @@
 # turizm-back
 
-Turizm platformasi uchun backend API. Nx monorepo + NestJS 11, TypeScript, PostgreSQL + Prisma (rejalashtirilgan).
+Turizm platformasi uchun backend API. Nx monorepo + NestJS 11, TypeScript, PostgreSQL + Prisma 7.
 
 ## Til va muloqot
 
@@ -13,12 +13,30 @@ Turizm platformasi uchun backend API. Nx monorepo + NestJS 11, TypeScript, Postg
 ```
 apps/
   api/                    NestJS ilova (tags: scope:api, type:app)
-    src/main.ts           bootstrap, global prefix "api", PORT (default 3000)
+    src/main.ts           bootstrap: logger, global prefix, ValidationPipe, CORS, swagger
+    src/config/envs.ts    BARCHA env o'zgaruvchilar shu yerda o'qiladi va tekshiriladi (`process.env` boshqa joyda ishlatilmaydi)
+    src/router/index.ts   BARCHA feature route'lar shu yerda (RouterModule): /api/v1/<path>
+    src/common/           base qatlam: BaseService, createCrudController, PaginationQueryDto,
+                          AllExceptionsFilter, AppLogger (LOG_* env), RequestLoggerMiddleware
+    src/swagger/          setupSwagger (SWAGGER_* env), default /api/docs
+    src/upload/           UploadModule + ApiFileUpload/ApiFilesUpload (multer, UPLOAD_* env)
+    src/storage/          StorageModule: MinIO (MINIO_* env), presigned upload/download, private bucket
+    src/realtime/         RealtimeModule: socket.io namespace /learning (JWT auth, user/admin rooms), RealtimeService
+    src/sms/              SmsModule: SmsService.send/sendOtp, transport SMS_PROVIDER (log | eskiz), ESKIZ_* env
+    src/push/             PushModule: PushService (FCM HTTP v1, firebase-admin'siz), PUSH_PROVIDER (log | fcm), FCM_* env
+    src/media/            MediaModule: FfmpegService (ffprobe, HLS transcode), FFMPEG_* / HLS_* env
+    src/security/         rate limit: AppThrottlerGuard (global), @AuthThrottle() (RATE_LIMIT_* env)
+    src/jobs/             JobsModule (BullMQ + Redis/ioredis), QUEUES, BaseProcessor, @JobProcessor, addJob (timeout'li)
+    src/prisma/           PrismaModule (@Global) + PrismaService (pg driver adapter)
+    src/generated/prisma  `prisma generate` natijasi (gitignore'da, qo'lda tahrirlanmaydi)
+    prisma/schema.prisma  Prisma schema, prisma/migrations/ migratsiyalar
+    prisma.config.ts      Prisma CLI config (.env ni o'zi yuklaydi)
     src/app/              app.module.ts (root) + shablondan qolgan namuna (todos, health)
     src/modules/<feature> domen modullari shu yerda yaratiladi (qarang: .claude/rules/nestjs-architecture.md)
     tsdown.config.mts     build (oxc/rolldown) -> dist/apps/api/main.cjs
-    Dockerfile            multi-stage, `nx run api:prune`
+    Dockerfile            multi-stage: builder, migrate (prisma migrate deploy), runner (ffmpeg bilan)
   api-e2e/                Jest + axios e2e testlar (ishlab turgan serverga so'rov yuboradi)
+docs/                     loyiha hujjatlari (talablar PDF, o'qish jarayoni), indeks: docs/README.md
 packages/
   types/                  umumiy interface/type'lar, import: `@nestjs-template/types` (tags: scope:shared)
 ```
@@ -31,15 +49,48 @@ packages/
 
 | Modul | Holat | Izoh |
 | ----- | ----- | ---- |
-| `auth` | rejada | JWT asosida |
-| `users` | rejada | foydalanuvchilar, profil |
+| `auth` | tayyor | phone + password, JWT access + refresh (rotation). Global `JwtAuthGuard`, ochiq route'lar `@Public()` bilan belgilanadi. SMS kod (`OtpService`, `otp_codes`): parolni tiklash (`/password/forgot`, `/password/reset`) va telefonni tasdiqlash (`/phone/send-code`, `/phone/verify`). Kirish uchun tasdiqlash hozircha talab qilinmaydi |
+| `users` | tayyor | `GET /users/me`; admin: ro'yxat (qidiruv, filtr), yaratish, tahrirlash, bloklash. Rollar: USER, ADMIN, SUPER_ADMIN (faqat u staff yaratadi va rol o'zgartiradi) |
+| `courses` | tayyor | kurs CRUD (admin), ro'yxat va kurs tuzilmasi (talaba faqat `is_published`). Ochiq sahifa: `GET /courses/public`, `GET /courses/public/:idOrSlug` (slug, subtitle, learning_outcomes, modul/dars sonlari). Narx to'lov blokida qo'shiladi |
+| `course-modules` | tayyor | kurs modullari CRUD (faqat admin), route `/modules` |
+| `lessons` | tayyor | dars, bitta video (`LessonVideo`) va tartiblangan qo'llanmalar (fayl/rasm): `upload_id` yoki tashqi link. Talabaga qulflangan dars 403. Yuklangan video MEDIA queue'da HLS'ga o'giriladi (`LessonHlsService`), playlist `GET /lessons/:id/video/hls.m3u8` (imzolangan segmentlar) |
+| `lesson-tests` | tayyor | dars testi (ixtiyoriy) yoki modulning yakuniy testi, dinamik ball (`total_points`, savol ballari yoki avtomatik ulush), urinishlar. Baholash faqat serverda, route `/tests` |
+| `uploads` | tayyor | barcha fayllar uchun yagona kirish: `POST /uploads` (multipart), presigned + complete (admin). Davom ettiriladigan yuklash `/uploads/multipart` (S3 multipart) hamma uchun: talaba faqat o'z videosi (`SUBMISSION_MAX_FILE_SIZE_MB`). Boshqa modullar faylni `upload_id` bilan bog'laydi (`getAttachable`/`deleteUploads`) |
+| `progress` | tayyor | video aniq ko'rilgan soniyalar, dars → modul testi → keyingi modul tartibida ochish, test statistikasi (`ProgressStatsService`), socket.io real-time (`ProgressGateway`). Qoidalar: `docs/learning-flow.md` |
+| `faqs` | tayyor | FAQ: ochiq ro'yxat (`GET /faqs`), admin CRUD va tartib (`PUT /faqs/order`) |
+| `pages` | tayyor | statik sahifalar (aloqa, sertifikat...): ochiq `GET /pages`, `GET /pages/:slug`, admin CRUD. `all`, `admin` slug'lari band |
+| `assignments` | tayyor (AI'siz) | modul amaliy vazifasi, video topshiriq (til, urinishlar, davomiylik), SUBMISSIONS queue'da ffprobe tekshiruvi, admin baholashi va vaqt belgili izohlar (`feedback_items`). AI tahlil keyin |
+| `certificates` | tayyor | yakuniy ball (`test_weight`, `certificate_min_score` kursda), loyiqlik avtomatik + bildirishnoma, admin "berildi" belgisi |
+| `notifications` | tayyor | ilova ichidagi xabarlar + socket (`notification:new`) + push (FCM), qurilmalar, admin xabari |
+| `audit-logs` | tayyor | staff'ning har bir o'zgarishi global interceptor orqali yoziladi; ko'rish faqat SUPER_ADMIN |
+| `reports` | tayyor | admin dashboard, `students.xlsx` eksport (exceljs). To'lov ko'rsatkichlari to'lov blokida |
+| `maintenance` | tayyor | kunlik cron (MAINTENANCE queue): eski OTP/upload'larni tozalash, osilgan topshiriqlarni qayta navbatga qo'yish, sertifikatlarni qayta tekshirish |
 | `todos` | namuna | shablondan qolgan, domen emas, keyin o'chiriladi |
 
 Yangi modul qo'shilganda shu jadval yangilanadi.
 
+Rollar: global `RolesGuard` (`JwtAuthGuard` dan keyin). Admin route'lar `@Roles('ADMIN')` bilan belgilanadi, belgilanmagan route har qanday tizimga kirgan foydalanuvchiga ochiq. `SUPER_ADMIN` har qanday rol tekshiruvidan o'tadi; kodda admin tekshiruvi `isStaff(role)` (`modules/auth/roles.ts`) bilan qilinadi, `role === 'ADMIN'` bilan emas. Birinchi super-admin bazada beriladi: `UPDATE users SET role='SUPER_ADMIN' WHERE phone='+998...'`.
+
+### Konfiguratsiya va loglar
+
+- Yangi env o'zgaruvchi: `apps/api/src/config/envs.ts` dagi `Envs` interface va `parseEnvs` ga qo'shiladi, `.env.example` ga namunasi yoziladi. `.env` eng yaqin papkadan (cwd'dan yuqoriga qarab) yoki `ENV_FILE` dan yuklanadi.
+- Log darajasi `LOG_LEVEL` (fatal | error | warn | log | debug | verbose), format `LOG_FORMAT` (pretty | json). Kodda `new Logger(MyService.name)` ishlatiladi, `console.log` emas.
+- Background job'lar uchun Redis kerak (`REDIS_*`, client: `ioredis`). Queue'lar: MAINTENANCE (cron), MEDIA (HLS), SUBMISSIONS. Redis o'chiq bo'lsa API baribir ishga tushadi (cron fonda ro'yxatdan o'tadi), lekin logda ioredis ulanish xatolari ko'p chiqadi va navbatga qo'shish 5 soniyada xato beradi. Navbatga qo'shish har doim `addJob()` (`src/jobs/enqueue.ts`) orqali, to'g'ridan-to'g'ri `queue.add` emas. Ma'lum muammo: Redis o'chiq bo'lsa jarayon SIGTERM bilan to'xtamaydi (worker'lar yopilishini kutadi).
+- Video ishlari uchun serverda `ffmpeg`/`ffprobe` kerak. Cron bitta deployment'da yoqiladi (`CRON_ENABLED`).
+- Fayllar MinIO'da (`MINIO_*`, `STORAGE_*`, `MEDIA_*`). MinIO ishlamasa API baribir ishga tushadi (ogohlantirish yoziladi), fayl amallari 503 qaytaradi.
+- Yangi fayl qabul qiluvchi joy o'z upload endpoint'ini yaratmaydi: fayl `POST /uploads` dan keladi, modul `UploadsModule` ni import qilib `upload_id` ni `UploadsService.getAttachable()` bilan tekshiradi va egasi o'chirilganda `deleteUploads()` ni chaqiradi.
+- WebSocket: global `JwtAuthGuard`/`RolesGuard` `ws` kontekstini ham qo'llab-quvvatlaydi; socket'lar namespace middleware'da autentifikatsiya qilinadi. Yangi gateway `LEARNING_GATEWAY_OPTIONS` va `wsAck`/`parseWsPayload` (`src/realtime/ws.utils.ts`) dan foydalanadi.
+- `packages/types` dan runtime qiymat (masalan `LEARNING_WS_EVENTS`) import qilish mumkin: build uni `deps.alwaysBundle` bilan bundle qiladi.
+
 ### Ma'lumotlar bazasi
 
-PostgreSQL + Prisma tanlangan, lekin hali o'rnatilmagan. Bazaga oid har qanday ish uchun `db-migration` skill'idan foydalaning. Unda dastlabki sozlash qadamlari ham bor.
+PostgreSQL + Prisma 7 (`prisma-client` generator, `@prisma/adapter-pg`). Bazaga oid har qanday ish uchun `db-migration` skill'idan foydalaning.
+
+- Schema: `apps/api/prisma/schema.prisma`, config: `apps/api/prisma.config.ts`. Prisma buyruqlari `apps/api` papkasidan ishga tushiriladi (`cd apps/api && npx prisma ...`) yoki ildizdan `--config apps/api/prisma.config.ts` bilan.
+- Client `npm install` dagi `postinstall` da generate bo'ladi. Schema o'zgarsa: `npx prisma generate`. Import: `../generated/prisma/client` (yoki `src/prisma` barrel).
+- `DATABASE_URL` majburiy (`envs.ts`). Lokal baza: PostgreSQL `localhost:5432`, `development` bazasi.
+- Lokal DB user'da `CREATEDB` huquqi yo'q, shuning uchun `migrate dev` shadow DB yarata olmaydi (P3014). Yechim: user'ga `CREATEDB` berish yoki bo'sh baza yaratib `SHADOW_DATABASE_URL` ga yozish. `init` migratsiyasi `migrate diff --from-empty` + `migrate deploy` bilan yaratilgan.
+- Dockerfile builder bosqichida `prisma generate` ishlaydi. Production'da migratsiyalarni Dockerfile'ning `migrate` bosqichi qo'llaydi (`docker-compose.prod.yml` dagi bir martalik `migrate` servisi, `api` dan oldin). Deploy: `docs/deployment.md`.
 
 ## Buyruqlar
 

@@ -16,8 +16,8 @@ O'rnatilgan Prisma versiyasini aniqlang (`npx prisma --version`). Prisma'ning ka
 
 Fayl: `apps/api/prisma/schema.prisma`.
 
-- Model nomi PascalCase va birlikda (`User`). Jadval nomi `@@map("users")` bilan snake_case va ko'plikda beriladi. Maydonlar camelCase, ustunlar `@map("created_at")` bilan snake_case.
-- Har bir modelda `id`, `createdAt @default(now())` va `updatedAt @updatedAt` bo'ladi.
+- Model nomi PascalCase va birlikda (`User`). Jadval nomi `@@map("users")` bilan snake_case va ko'plikda beriladi. Maydonlar to'g'ridan-to'g'ri snake_case yoziladi (`full_name`), `@map` ishlatilmaydi (qarang: `.claude/rules/nestjs-architecture.md`, "Maydon nomlari").
+- Har bir modelda `id`, `created_at @default(now())` va `updated_at @updatedAt` bo'ladi.
 - ID turi: loyihada qaysi biri (`Int @default(autoincrement())` yoki `String @default(uuid())`) ishlatilgan bo'lsa, o'shani ishlating. Birinchi model uchun foydalanuvchidan so'rang.
 - Pul uchun `Decimal` ishlatiladi, `Float` emas. Sanalar uchun `DateTime`. Cheklangan qiymatlar uchun `enum`.
 - Ko'p qidiriladigan maydonlarga `@@index`, takrorlanmasligi kerak bo'lganlarga `@unique` qo'yiladi.
@@ -65,6 +65,7 @@ Boshlashdan oldin foydalanuvchiga reja aytilib, `npm install` uchun rozilik olin
 3. `DATABASE_URL`:
    - `.env` ga lokal qiymat yoziladi. `.env` `.gitignore` da ekanini tekshiring, bo'lmasa qo'shing.
    - `.env.example` ga namuna yoziladi: `postgresql://postgres:postgres@localhost:5432/turizm?schema=public`.
+   - `apps/api/src/config/envs.ts` ga `DATABASE_URL` majburiy qiymat sifatida qo'shiladi (`env.string('DATABASE_URL')`). Ilova kodi uni faqat `envs` dan oladi.
    - Haqiqiy parollar yozilmaydi va commit qilinmaydi.
 4. `apps/api/src/prisma/prisma.service.ts` yaratiladi: `PrismaClient` dan meros oladi va `OnModuleInit` da `$connect()` qiladi. Shu papkada `prisma.module.ts` ham yaratiladi: `@Global()`, `PrismaService` ni provide va export qiladi. U `AppModule.imports` ga qo'shiladi.
 5. Build tekshiriladi: `tsdown` `@prisma/client` ni external qoldirishi kerak. `apps/api/package.json` dependencies'ga `@prisma/client` qo'shiladi, aks holda prune qilingan Docker image'da u bo'lmaydi.
