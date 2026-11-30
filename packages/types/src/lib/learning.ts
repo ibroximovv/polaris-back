@@ -2,9 +2,19 @@
 
 export interface Course {
   id: string;
+  /** URL-friendly unique name for public pages, e.g. "gid-tayyorlash". */
+  slug: string | null;
   title: string;
+  /** One-line summary for the home page. */
+  subtitle: string | null;
   description: string | null;
   cover_url: string | null;
+  /** "What you will learn" bullet points, in display order. */
+  learning_outcomes: string[];
+  /** Share of tests in the final score, percent (assignments get the rest). */
+  test_weight: number;
+  /** Final score (0-100) needed for a certificate. */
+  certificate_min_score: number;
   is_published: boolean;
   created_at: string;
   updated_at: string;
@@ -41,7 +51,16 @@ export interface LessonVideo {
   /** Signed MinIO link (valid until `url_expires_at`) or the external link. */
   url: string | null;
   url_expires_at: string | null;
+  /** HLS copy of an uploaded video: NONE for links, then PENDING -> PROCESSING -> READY (or FAILED). */
+  hls_status: HlsStatus;
+  /**
+   * API path of the HLS playlist when READY (send the bearer token, e.g. hls.js `xhrSetup`).
+   * Segment links inside are signed and expire like `url`. Use `url` while it is null.
+   */
+  hls_url: string | null;
 }
+
+export type HlsStatus = 'NONE' | 'PENDING' | 'PROCESSING' | 'READY' | 'FAILED';
 
 /** A guide file or image of a lesson. */
 export interface LessonMaterial {
@@ -110,6 +129,29 @@ export interface CourseModuleOutline extends CourseModule {
 
 export interface CourseDetail extends Course {
   modules: CourseModuleOutline[];
+}
+
+// --- Public course page (no sign-in) ---------------------------------------
+
+export interface PublicCourseModule {
+  id: string;
+  title: string;
+  description: string | null;
+  position: number;
+  lessons_count: number;
+  /** Lesson titles in learning order; content stays behind sign-in. */
+  lessons: LessonOutline[];
+  /** True when the module ends with a final test. */
+  has_test: boolean;
+}
+
+/** Course page for visitors: description, outcomes, modules and counts. */
+export interface PublicCourseDetail extends Course {
+  modules_count: number;
+  lessons_count: number;
+  /** Sum of lesson video durations, seconds. */
+  total_video_seconds: number;
+  modules: PublicCourseModule[];
 }
 
 // --- Tests -----------------------------------------------------------------

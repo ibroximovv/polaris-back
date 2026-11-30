@@ -4,7 +4,7 @@ import type { Upload as UploadRecord } from '../../generated/prisma/client';
 export type { UploadRecord };
 
 /** What an upload may be attached to; decides which file types are accepted. */
-export type UploadTarget = 'video' | 'material';
+export type UploadTarget = 'video' | 'material' | 'submission';
 
 export const isVideoMime = (mimeType: string): boolean => mimeType.toLowerCase().startsWith('video/');
 export const isImageMime = (mimeType: string): boolean => mimeType.toLowerCase().startsWith('image/');

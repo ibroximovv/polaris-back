@@ -7,6 +7,7 @@ import { LessonsService } from './lessons.service';
 describe('LessonMediaController', () => {
   const media = {
     setVideo: jest.fn(),
+    retryHls: jest.fn(),
     updateVideo: jest.fn(),
     removeVideo: jest.fn(),
     addMaterials: jest.fn(),
@@ -14,7 +15,7 @@ describe('LessonMediaController', () => {
     updateMaterial: jest.fn(),
     removeMaterial: jest.fn(),
   };
-  const lessons = { listMaterials: jest.fn() };
+  const lessons = { listMaterials: jest.fn(), hlsPlaylist: jest.fn() };
   const user: AuthUser = { id: 'u1', role: 'USER' };
   let controller: LessonMediaController;
 
@@ -50,5 +51,13 @@ describe('LessonMediaController', () => {
     expect(media.addMaterials).toHaveBeenCalledWith('l1', { items: [{ url: 'https://x/a.pdf' }] });
     expect(media.reorderMaterials).toHaveBeenCalledWith('l1', { material_ids: ['m1'] });
     expect(media.removeMaterial).toHaveBeenCalledWith('m1');
+  });
+
+  it('HLS routes delegate', async () => {
+    lessons.hlsPlaylist.mockResolvedValue('#EXTM3U');
+    await expect(controller.hlsPlaylist(user, 'l1')).resolves.toBe('#EXTM3U');
+    expect(lessons.hlsPlaylist).toHaveBeenCalledWith(user, 'l1');
+    await controller.retryHls('l1');
+    expect(media.retryHls).toHaveBeenCalledWith('l1');
   });
 });

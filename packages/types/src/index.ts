@@ -4,3 +4,8 @@ export * from './lib/users';
 export * from './lib/auth';
 export * from './lib/learning';
 export * from './lib/uploads';
+export * from './lib/content';
+export * from './lib/notifications';
+export * from './lib/certificates';
+export * from './lib/reports';
+export * from './lib/assignments';

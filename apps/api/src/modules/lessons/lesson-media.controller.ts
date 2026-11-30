@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -21,6 +22,7 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiProduces,
   ApiTags,
   ApiUnsupportedMediaTypeResponse,
 } from '@nestjs/swagger';
@@ -62,6 +64,25 @@ export class LessonMediaController {
   @ApiNotFoundResponse()
   setVideo(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetVideoDto): Promise<LessonVideo> {
     return this.mediaService.setVideo(id, dto);
+  }
+
+  @Get(':id/video/hls.m3u8')
+  @Header('Content-Type', 'application/vnd.apple.mpegurl')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'HLS playlist of an open lesson (segments are signed links). 404 until hls_status is READY' })
+  @ApiProduces('application/vnd.apple.mpegurl')
+  @ApiNotFoundResponse()
+  hlsPlaylist(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string): Promise<string> {
+    return this.lessonsService.hlsPlaylist(user, id);
+  }
+
+  @Post(':id/video/hls')
+  @Roles('ADMIN')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({ summary: 'Admin: (re)start HLS transcoding of the uploaded video, e.g. after FAILED' })
+  @ApiNotFoundResponse()
+  retryHls(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
+    return this.mediaService.retryHls(id);
   }
 
   @Patch(':id/video')

@@ -4,7 +4,16 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 
 describe('AuthController', () => {
-  const authService = { register: jest.fn(), login: jest.fn(), refresh: jest.fn(), logout: jest.fn() };
+  const authService = {
+    register: jest.fn(),
+    login: jest.fn(),
+    refresh: jest.fn(),
+    logout: jest.fn(),
+    forgotPassword: jest.fn(),
+    resetPassword: jest.fn(),
+    sendPhoneCode: jest.fn(),
+    verifyPhone: jest.fn(),
+  };
   let controller: AuthController;
   const response = { user: { id: 'u1' }, tokens: { access_token: 'a' } } as AuthResponse;
 
@@ -42,5 +51,20 @@ describe('AuthController', () => {
     authService.logout.mockResolvedValue(undefined);
     await controller.logout({ id: 'u1', role: 'USER' });
     expect(authService.logout).toHaveBeenCalledWith('u1');
+  });
+
+  it('password and phone routes delegate to the service', async () => {
+    const sent = { expires_in: 300, resend_in: 60 };
+    const user = { id: 'u1', role: 'USER' as const };
+    authService.forgotPassword.mockResolvedValue(sent);
+    authService.sendPhoneCode.mockResolvedValue(sent);
+    authService.verifyPhone.mockResolvedValue({ id: 'u1' });
+    await expect(controller.forgotPassword({ phone: '+998901234567' })).resolves.toBe(sent);
+    const reset = { phone: '+998901234567', code: '123456', new_password: 'NewSecret123' };
+    await controller.resetPassword(reset);
+    expect(authService.resetPassword).toHaveBeenCalledWith(reset);
+    await expect(controller.sendPhoneCode(user)).resolves.toBe(sent);
+    await expect(controller.verifyPhone(user, { code: '123456' })).resolves.toEqual({ id: 'u1' });
+    expect(authService.verifyPhone).toHaveBeenCalledWith('u1', '123456');
   });
 });

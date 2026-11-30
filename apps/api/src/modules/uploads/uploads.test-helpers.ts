@@ -11,6 +11,7 @@ export function makeUpload(overrides: Partial<UploadRecord> = {}): UploadRecord 
     mime_type: 'video/mp4',
     size: BigInt(1024),
     status: 'READY',
+    multipart_id: null,
     uploaded_by: 'a1',
     created_at: date,
     updated_at: date,

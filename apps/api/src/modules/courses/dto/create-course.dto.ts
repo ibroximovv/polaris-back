@@ -1,5 +1,22 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsNotEmpty, IsOptional, IsString, IsUrl, MaxLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUrl,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+
+/** Lowercase latin letters, digits and single dashes: "gid-tayyorlash". */
+export const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export class CreateCourseDto {
   @ApiProperty({ example: 'Gid tayyorlash kursi' })
@@ -8,16 +25,53 @@ export class CreateCourseDto {
   @MaxLength(200)
   title!: string;
 
+  @ApiPropertyOptional({ type: String, nullable: true, example: 'gid-tayyorlash', description: 'Unique URL name' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() || null : value))
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  @Matches(SLUG_REGEX, { message: 'slug may contain lowercase latin letters, digits and dashes only' })
+  slug?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true, example: 'Professional gid bo\'ling: 8 modul, amaliy vazifalar' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  subtitle?: string | null;
+
   @ApiPropertyOptional({ type: String, nullable: true })
   @IsOptional()
   @IsString()
   @MaxLength(5000)
   description?: string | null;
 
+  @ApiPropertyOptional({ type: [String], description: '"What you will learn" bullet points, in display order' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  @MaxLength(500, { each: true })
+  learning_outcomes?: string[];
+
   @ApiPropertyOptional({ type: String, nullable: true, example: 'https://cdn.example.com/cover.jpg' })
   @IsOptional()
   @IsUrl()
   cover_url?: string | null;
+
+  @ApiPropertyOptional({ default: 70, minimum: 0, maximum: 100, description: 'Share of tests in the final score, percent' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  test_weight?: number;
+
+  @ApiPropertyOptional({ default: 60, minimum: 0, maximum: 100, description: 'Final score needed for a certificate' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  certificate_min_score?: number;
 
   @ApiPropertyOptional({ default: false })
   @IsOptional()

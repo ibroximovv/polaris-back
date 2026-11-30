@@ -16,6 +16,8 @@ async function bootstrap(): Promise<void> {
     logger: createAppLogger(),
   });
 
+  // Behind a reverse proxy the client IP (rate limits, audit log) comes from X-Forwarded-For.
+  if (envs.TRUST_PROXY !== false) app.set('trust proxy', envs.TRUST_PROXY);
   app.setGlobalPrefix(envs.API_PREFIX);
   app.useGlobalPipes(createValidationPipe());
   app.enableCors({

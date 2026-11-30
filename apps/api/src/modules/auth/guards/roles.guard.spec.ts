@@ -37,6 +37,16 @@ describe('RolesGuard', () => {
     expect(guard.canActivate(contextFor({ user: { id: 'u1', role: 'ADMIN' } }))).toBe(true);
   });
 
+  it('lets a super admin through any role check', () => {
+    reflector.getAllAndOverride.mockReturnValue(['ADMIN']);
+    expect(guard.canActivate(contextFor({ user: { id: 's1', role: 'SUPER_ADMIN' } }))).toBe(true);
+  });
+
+  it('keeps super-admin routes closed to admins', () => {
+    reflector.getAllAndOverride.mockReturnValue(['SUPER_ADMIN']);
+    expect(() => guard.canActivate(contextFor({ user: { id: 'a1', role: 'ADMIN' } }))).toThrow(ForbiddenException);
+  });
+
   it('rejects a user without the role', () => {
     reflector.getAllAndOverride.mockReturnValue(['ADMIN']);
     expect(() => guard.canActivate(contextFor({ user: { id: 'u1', role: 'USER' } }))).toThrow(ForbiddenException);

@@ -1,11 +1,19 @@
 import { Module, type Type } from '@nestjs/common';
 import { RouterModule, type RouteTree, type Routes } from '@nestjs/core';
+import { AssignmentsModule } from '../modules/assignments/assignments.module';
+import { AuditLogsModule } from '../modules/audit-logs/audit-logs.module';
 import { AuthModule } from '../modules/auth/auth.module';
+import { CertificatesModule } from '../modules/certificates/certificates.module';
 import { CourseModulesModule } from '../modules/course-modules/course-modules.module';
 import { CoursesModule } from '../modules/courses/courses.module';
+import { FaqsModule } from '../modules/faqs/faqs.module';
 import { LessonTestsModule } from '../modules/lesson-tests/lesson-tests.module';
 import { LessonsModule } from '../modules/lessons/lessons.module';
+import { MaintenanceModule } from '../modules/maintenance/maintenance.module';
+import { NotificationsModule } from '../modules/notifications/notifications.module';
+import { PagesModule } from '../modules/pages/pages.module';
 import { ProgressModule } from '../modules/progress/progress.module';
+import { ReportsModule } from '../modules/reports/reports.module';
 import { UploadsModule } from '../modules/uploads/uploads.module';
 import { UsersModule } from '../modules/users/users.module';
 
@@ -36,7 +44,15 @@ export const appRoutes: Routes = [
       { path: 'lessons', module: LessonsModule },
       { path: 'tests', module: LessonTestsModule },
       { path: 'progress', module: ProgressModule },
+      { path: 'assignments', module: AssignmentsModule },
       { path: 'uploads', module: UploadsModule },
+      { path: 'faqs', module: FaqsModule },
+      { path: 'pages', module: PagesModule },
+      { path: 'audit-logs', module: AuditLogsModule },
+      { path: 'notifications', module: NotificationsModule },
+      { path: 'certificates', module: CertificatesModule },
+      { path: 'maintenance', module: MaintenanceModule },
+      { path: 'reports', module: ReportsModule },
     ],
   },
 ];

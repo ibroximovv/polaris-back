@@ -1,7 +1,9 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { LessonMaterial, LessonVideo, MaterialType } from '@nestjs-template/types';
+import { envs } from '../../config/envs';
 import { PrismaService } from '../../prisma/prisma.service';
 import { UploadsService } from '../uploads/uploads.service';
+import { LessonHlsService } from './lesson-hls.service';
 import { isImageMime, type UploadRecord } from '../uploads/uploads.utils';
 import type {
   AddMaterialsDto,
@@ -40,6 +42,7 @@ export class LessonMediaService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly uploads: UploadsService,
+    private readonly hls: LessonHlsService,
   ) {}
 
   // --- Video -----------------------------------------------------------------
@@ -53,11 +56,14 @@ export class LessonMediaService {
     if (dto.upload_id && dto.upload_id !== previous?.upload_id) {
       upload = await this.uploads.getAttachable(dto.upload_id, 'video');
     }
+    const sameUpload = Boolean(dto.upload_id) && dto.upload_id === previous?.upload_id;
     const data = {
       upload_id: dto.upload_id ?? null,
       external_url: dto.url ?? null,
       title: dto.title ?? null,
       duration: dto.duration ?? null,
+      // A new file starts without HLS; the same file keeps its copy.
+      ...(sameUpload ? {} : { hls_status: 'NONE' as const, hls_prefix: null, hls_error: null }),
     };
     let saved: VideoWithUpload;
     try {
@@ -73,6 +79,13 @@ export class LessonMediaService {
     }
     if (previous?.upload_id && previous.upload_id !== saved.upload_id) {
       await this.uploads.deleteUploads([previous.upload_id]);
+    }
+    if (!sameUpload) {
+      await this.hls.removeFiles(previous?.hls_prefix ?? null);
+      if (saved.upload_id) {
+        await this.hls.enqueue(saved.id, saved.upload_id);
+        saved = { ...saved, hls_status: envs.HLS_ENABLED ? 'PENDING' : 'NONE' };
+      }
     }
     return this.toVideo(saved);
   }
@@ -91,6 +104,7 @@ export class LessonMediaService {
     const video = await this.findVideoOrFail(lessonId);
     await this.prisma.lessonVideo.delete({ where: { lesson_id: lessonId } });
     if (video.upload_id) await this.uploads.deleteUploads([video.upload_id]);
+    await this.hls.removeFiles(video.hls_prefix);
   }
 
   // --- Materials ---------------------------------------------------------------
@@ -179,6 +193,20 @@ export class LessonMediaService {
       }),
     ]);
     return [video, ...materials].flatMap((item) => (item?.upload_id ? [item.upload_id] : []));
+  }
+
+  /** HLS prefix of a lesson's video, read before the lesson is deleted. */
+  async hlsPrefixOfLesson(lessonId: string): Promise<string | null> {
+    const video = await this.prisma.lessonVideo.findUnique({ where: { lesson_id: lessonId }, select: { hls_prefix: true } });
+    return video?.hls_prefix ?? null;
+  }
+
+  retryHls(lessonId: string): Promise<void> {
+    return this.hls.retry(lessonId);
+  }
+
+  removeHlsFiles(prefix: string | null): Promise<void> {
+    return this.hls.removeFiles(prefix);
   }
 
   /** Call after the lesson is deleted (its video/material rows are gone). */

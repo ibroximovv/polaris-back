@@ -5,8 +5,12 @@
  */
 export const QUEUES = {
   DEFAULT: 'default',
-  // MAIL: 'mail',
-  // MEDIA: 'media',
+  /** Scheduled housekeeping (cron): cleanup, certificate sweep. */
+  MAINTENANCE: 'maintenance',
+  /** Video work with ffmpeg: HLS transcoding, assignment video checks. */
+  MEDIA: 'media',
+  /** Assignment videos: format/length checks (and AI analysis later). */
+  SUBMISSIONS: 'submissions',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

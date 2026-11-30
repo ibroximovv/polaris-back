@@ -17,7 +17,13 @@ describe('lesson-media utils', () => {
       duration: 600,
       url: 'http://signed',
       url_expires_at: expires.toISOString(),
+      hls_status: 'PENDING',
+      hls_url: null,
     });
+  });
+
+  it('gives the playlist path once HLS is ready', () => {
+    expect(toVideoResponse(makeVideo({ hls_status: 'READY' }), null).hls_url).toBe('/api/v1/lessons/l1/video/hls.m3u8');
   });
 
   it('maps a linked video without file details', () => {

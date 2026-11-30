@@ -32,6 +32,8 @@ import {
   toAttemptSummary,
   toPublicTest,
 } from './lesson-tests.utils';
+import { isStaff } from '../auth/roles';
+import { CertificatesService } from '../certificates/certificates.service';
 
 const withQuestions = { questions: { include: { options: true } } } as const;
 
@@ -87,6 +89,7 @@ export class LessonTestsService extends BaseService<
   constructor(
     private readonly prisma: PrismaService,
     private readonly progressService: ProgressService,
+    private readonly certificates: CertificatesService,
   ) {
     super(createTestRepository(prisma));
   }
@@ -276,13 +279,21 @@ export class LessonTestsService extends BaseService<
   ): Promise<(percent: number, passed: boolean) => Promise<unknown>> {
     if (test.module_id) {
       const context = await this.progressService.assertModuleTestOpen(user, test.module_id);
-      return (percent, passed) => this.progressService.applyModuleTestResult(user.id, context, percent, passed);
+      return async (percent, passed) => {
+        const result = await this.progressService.applyModuleTestResult(user.id, context, percent, passed);
+        this.certificates.refresh(user.id, context.course_id);
+        return result;
+      };
     }
     const context = await this.progressService.assertLessonOpen(user, test.lesson_id ?? '');
-    if (hasVideo(context.lesson) && !context.record?.video_completed_at && user.role !== 'ADMIN') {
+    if (hasVideo(context.lesson) && !context.record?.video_completed_at && !isStaff(user.role)) {
       throw new BadRequestException('Watch the lesson video before taking the test');
     }
-    return (percent, passed) => this.progressService.applyTestResult(user.id, context, percent, passed);
+    return async (percent, passed) => {
+      const result = await this.progressService.applyTestResult(user.id, context, percent, passed);
+      this.certificates.refresh(user.id, context.course_id);
+      return result;
+    };
   }
 
   private async findTestOrFail(id: string): Promise<TestWithQuestions> {

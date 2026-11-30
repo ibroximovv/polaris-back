@@ -25,6 +25,7 @@ const file = (name: string, mimetype: string, size = 100): Express.Multer.File =
 const owners = (video: boolean, material = false) => ({
   lesson_video: video ? { id: 'v1' } : null,
   lesson_material: material ? { id: 'm1' } : null,
+  submission: null,
 });
 
 describe('UploadsService', () => {
@@ -35,6 +36,7 @@ describe('UploadsService', () => {
       findUnique: jest.fn(),
       findMany: jest.fn(),
       deleteMany: jest.fn(),
+      delete: jest.fn(),
     },
     $transaction: jest.fn((items: Promise<unknown>[]) => Promise.all(items)),
   };
@@ -45,6 +47,11 @@ describe('UploadsService', () => {
     stat: jest.fn(),
     getDownloadUrl: jest.fn(),
     remove: jest.fn(),
+    initMultipart: jest.fn(),
+    presignPart: jest.fn(),
+    listParts: jest.fn(),
+    completeMultipart: jest.fn(),
+    abortMultipart: jest.fn(),
   };
   let service: UploadsService;
 
@@ -208,5 +215,82 @@ describe('UploadsService', () => {
     await service.deleteUploads([]);
     expect(prisma.upload.deleteMany).not.toHaveBeenCalled();
     expect(storage.remove).not.toHaveBeenCalled();
+  });
+
+  describe('resumable uploads', () => {
+    const student = { id: 'u1', role: 'USER' as const };
+    const pending = (overrides = {}) =>
+      makeUpload({ id: 'mp1', status: 'PENDING', multipart_id: 's3-id', uploaded_by: 'u1', ...overrides });
+
+    it('starts a multipart upload with part size and count', async () => {
+      storage.initMultipart.mockResolvedValue('s3-id');
+      const result = await service.createMultipart(student, { file_name: 'tour.mp4', mime_type: 'video/mp4', size: 25 * 1024 * 1024 });
+      expect(result).toMatchObject({ part_size: envs.UPLOAD_PART_SIZE_MB * 1024 * 1024, part_count: 3 });
+      expect(prisma.upload.create.mock.calls[0][0].data).toMatchObject({ status: 'PENDING', multipart_id: 's3-id', uploaded_by: 'u1' });
+    });
+
+    it('limits students to videos and the submission size', async () => {
+      await expect(
+        service.createMultipart(student, { file_name: 'a.pdf', mime_type: 'application/pdf', size: 10 }),
+      ).rejects.toThrow(UnsupportedMediaTypeException);
+      await expect(
+        service.createMultipart(student, {
+          file_name: 'a.mp4',
+          mime_type: 'video/mp4',
+          size: (envs.SUBMISSION_MAX_FILE_SIZE_MB + 1) * 1024 * 1024,
+        }),
+      ).rejects.toThrow(PayloadTooLargeException);
+    });
+
+    it('signs parts and lists stored ones', async () => {
+      prisma.upload.findUnique.mockResolvedValue(pending());
+      storage.presignPart.mockImplementation(async (_key: string, _id: string, n: number) => `http://put/${n}`);
+      const urls = await service.signParts(student, 'mp1', [1, 2]);
+      expect(urls.map((u) => u.url)).toEqual(['http://put/1', 'http://put/2']);
+      storage.listParts.mockResolvedValue([{ part: 1, etag: 'e1', size: 10 }]);
+      await expect(service.listParts(student, 'mp1')).resolves.toEqual([{ part_number: 1, etag: 'e1', size: 10 }]);
+    });
+
+    it("hides other users' uploads and rejects finished ones", async () => {
+      prisma.upload.findUnique.mockResolvedValue(pending({ uploaded_by: 'someone' }));
+      await expect(service.signParts(student, 'mp1', [1])).rejects.toThrow(NotFoundException);
+      prisma.upload.findUnique.mockResolvedValue(pending({ status: 'READY', multipart_id: null }));
+      await expect(service.listParts(student, 'mp1')).rejects.toThrow(BadRequestException);
+    });
+
+    it('completes in part order and makes the upload READY', async () => {
+      prisma.upload.findUnique.mockResolvedValue(pending());
+      storage.stat.mockResolvedValue({ size: 2048, mime_type: 'video/mp4' });
+      const result = await service.completeMultipart(student, 'mp1', [
+        { part_number: 2, etag: '"b"' },
+        { part_number: 1, etag: '"a"' },
+      ]);
+      expect(storage.completeMultipart).toHaveBeenCalledWith(expect.any(String), 's3-id', [
+        { part: 1, etag: 'a' },
+        { part: 2, etag: 'b' },
+      ]);
+      expect(prisma.upload.update.mock.calls[0][0].data).toEqual({ status: 'READY', multipart_id: null, size: BigInt(2048) });
+      expect(result.status).toBe('READY');
+    });
+
+    it('reports bad parts as 400', async () => {
+      prisma.upload.findUnique.mockResolvedValue(pending());
+      storage.completeMultipart.mockRejectedValue(new Error('InvalidPart'));
+      await expect(service.completeMultipart(student, 'mp1', [{ part_number: 1, etag: 'x' }])).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('aborts and deletes the row', async () => {
+      prisma.upload.findUnique.mockResolvedValue(pending());
+      await service.abortMultipart(student, 'mp1');
+      expect(storage.abortMultipart).toHaveBeenCalledWith(expect.any(String), 's3-id');
+      expect(prisma.upload.delete).toHaveBeenCalledWith({ where: { id: 'mp1' } });
+    });
+
+    it('accepts only videos for submissions', async () => {
+      prisma.upload.findUnique.mockResolvedValue({ ...makeUpload({ mime_type: 'image/png' }), ...owners(false) });
+      await expect(service.getAttachable('up1', 'submission')).rejects.toThrow(UnsupportedMediaTypeException);
+    });
   });
 });

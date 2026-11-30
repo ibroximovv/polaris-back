@@ -7,9 +7,14 @@ import { type CourseRecord, CoursesService, toCourseResponse } from './courses.s
 const date = new Date('2026-01-01T00:00:00.000Z');
 const record: CourseRecord = {
   id: 'c1',
+  slug: 'guide-course',
   title: 'Guide course',
+  subtitle: null,
   description: null,
   cover_url: null,
+  learning_outcomes: ['Lead a city tour'],
+  test_weight: 70,
+  certificate_min_score: 60,
   is_published: true,
   created_at: date,
   updated_at: date,
@@ -24,6 +29,7 @@ describe('CoursesService', () => {
       findMany: jest.fn(),
       count: jest.fn(),
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
       delete: jest.fn(),
@@ -125,6 +131,73 @@ describe('CoursesService', () => {
       prisma.course.findUnique.mockResolvedValue({ ...detail, is_published: false });
       await expect(service.findDetail(student, 'c1')).rejects.toThrow(new NotFoundException('Course #c1 not found'));
       await expect(service.findDetail(admin, 'c1')).resolves.toMatchObject({ id: 'c1' });
+    });
+  });
+
+  describe('findPublished', () => {
+    it('lists only published courses', async () => {
+      prisma.course.findMany.mockResolvedValue([record]);
+      prisma.course.count.mockResolvedValue(1);
+      const result = await service.findPublished(query);
+      expect(result.data[0]).toMatchObject({ slug: 'guide-course', learning_outcomes: ['Lead a city tour'] });
+      expect(prisma.course.findMany.mock.calls[0][0].where).toEqual({ is_published: true });
+    });
+  });
+
+  describe('findPublicDetail', () => {
+    const uuid = '0b6f3c1e-8a3a-4c55-9d2e-1f2a3b4c5d6e';
+    const row = {
+      ...record,
+      modules: [
+        {
+          id: 'm1',
+          course_id: 'c1',
+          title: 'Module 1',
+          description: null,
+          position: 0,
+          created_at: date,
+          updated_at: date,
+          lessons: [
+            { id: 'l1', title: 'Intro', position: 0, video: { duration: 120 }, test: null },
+            { id: 'l2', title: 'Tour', position: 1, video: null, test: { id: 't1', total_points: 100 } },
+          ],
+          test: { id: 'mt1' },
+        },
+        {
+          id: 'm2',
+          course_id: 'c1',
+          title: 'Module 2',
+          description: 'More',
+          position: 1,
+          created_at: date,
+          updated_at: date,
+          lessons: [{ id: 'l3', title: 'Museum', position: 0, video: { duration: 300 }, test: null }],
+          test: null,
+        },
+      ],
+    };
+
+    it('returns the public outline with counts', async () => {
+      prisma.course.findFirst.mockResolvedValue(row);
+      const result = await service.findPublicDetail('Guide-Course');
+      expect(prisma.course.findFirst.mock.calls[0][0].where).toEqual({ slug: 'guide-course', is_published: true });
+      expect(result).toMatchObject({ modules_count: 2, lessons_count: 3, total_video_seconds: 420 });
+      expect(result.modules[0]).toMatchObject({ lessons_count: 2, has_test: true });
+      expect(result.modules[1]).toMatchObject({ lessons_count: 1, has_test: false });
+    });
+
+    it('looks a uuid up by id or slug', async () => {
+      prisma.course.findFirst.mockResolvedValue(row);
+      await service.findPublicDetail(uuid);
+      expect(prisma.course.findFirst.mock.calls[0][0].where).toEqual({
+        OR: [{ id: uuid }, { slug: uuid }],
+        is_published: true,
+      });
+    });
+
+    it('throws when the course is missing or unpublished', async () => {
+      prisma.course.findFirst.mockResolvedValue(null);
+      await expect(service.findPublicDetail('nope')).rejects.toThrow(NotFoundException);
     });
   });
 });

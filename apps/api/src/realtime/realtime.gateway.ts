@@ -15,6 +15,7 @@ import { envs } from '../config/envs';
 import { courseAdminsRoom, RealtimeService, userRoom } from './realtime.service';
 import { createWsAuthMiddleware } from './ws-auth.middleware';
 import { getSocketUser, parseWsPayload, wsAck } from './ws.utils';
+import { isStaff } from '../modules/auth/roles';
 
 /** Shared by every gateway of the namespace (the first one creates the socket.io server). */
 export const LEARNING_GATEWAY_OPTIONS = {
@@ -69,7 +70,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection {
   }
 
   private async parseAdminCourse(socket: Socket, payload: unknown): Promise<CourseRoomDto> {
-    if (getSocketUser(socket).role !== 'ADMIN') {
+    if (!isStaff(getSocketUser(socket).role)) {
       throw new ForbiddenException('You do not have permission to perform this action');
     }
     return parseWsPayload(CourseRoomDto, payload);

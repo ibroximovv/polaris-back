@@ -9,6 +9,6 @@ import { ProgressService } from './progress.service';
   imports: [RealtimeModule],
   controllers: [ProgressController],
   providers: [ProgressService, ProgressStatsService, ProgressGateway],
-  exports: [ProgressService],
+  exports: [ProgressService, ProgressStatsService],
 })
 export class ProgressModule {}

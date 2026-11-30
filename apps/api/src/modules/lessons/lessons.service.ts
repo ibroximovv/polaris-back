@@ -8,6 +8,7 @@ import type { AuthUser } from '../auth/auth.types';
 import { toTestSummary } from '../lesson-tests/lesson-tests.utils';
 import { ProgressService } from '../progress/progress.service';
 import type { CreateLessonDto, UpdateLessonDto } from './dto/create-lesson.dto';
+import { LessonHlsService } from './lesson-hls.service';
 import { LessonMediaService, materialOrder } from './lesson-media.service';
 import { withUpload } from './lesson-media.utils';
 
@@ -49,6 +50,7 @@ export class LessonsService extends BaseService<LessonRecord, CreateLessonDto, U
     private readonly prisma: PrismaService,
     private readonly progressService: ProgressService,
     private readonly mediaService: LessonMediaService,
+    private readonly hls: LessonHlsService,
   ) {
     super(createLessonRepository(prisma));
   }
@@ -78,6 +80,12 @@ export class LessonsService extends BaseService<LessonRecord, CreateLessonDto, U
     };
   }
 
+  /** HLS playlist (signed segments) of an open lesson's video. */
+  async hlsPlaylist(user: AuthUser, id: string): Promise<string> {
+    await this.progressService.assertLessonOpen(user, id);
+    return this.hls.playlist(id);
+  }
+
   /** Materials of an open lesson. */
   async listMaterials(user: AuthUser, id: string): Promise<LessonMaterial[]> {
     await this.progressService.assertLessonOpen(user, id);
@@ -86,8 +94,12 @@ export class LessonsService extends BaseService<LessonRecord, CreateLessonDto, U
 
   /** Deletes the lesson (video and material rows cascade) and then their uploads and files. */
   async remove(id: string): Promise<void> {
-    const uploadIds = await this.mediaService.uploadIdsOfLesson(id);
+    const [uploadIds, hlsPrefix] = await Promise.all([
+      this.mediaService.uploadIdsOfLesson(id),
+      this.mediaService.hlsPrefixOfLesson(id),
+    ]);
     await super.remove(id);
     await this.mediaService.deleteUploads(uploadIds);
+    await this.mediaService.removeHlsFiles(hlsPrefix);
   }
 }

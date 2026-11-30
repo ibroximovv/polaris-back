@@ -132,6 +132,74 @@ export class StorageService implements OnModuleInit {
     return { url, expires_at: new Date(Date.now() + expiresIn * 1000) };
   }
 
+  // --- Resumable (S3 multipart) uploads: the browser PUTs parts straight to MinIO ---
+
+  /** Starts a multipart upload; returns the S3 upload id. */
+  initMultipart(key: string, mimeType: string): Promise<string> {
+    return this.clients.internal.initiateNewMultipartUpload(this.bucket, key, { 'Content-Type': mimeType });
+  }
+
+  /** Signed PUT link for one part (1-based). The response ETag header must be kept by the client. */
+  async presignPart(key: string, uploadId: string, partNumber: number): Promise<string> {
+    return this.clients.public.presignedUrl('PUT', this.bucket, key, envs.STORAGE_UPLOAD_EXPIRES_IN, {
+      partNumber: String(partNumber),
+      uploadId,
+    });
+  }
+
+  /** Parts already stored (to resume after a broken connection). */
+  async listParts(key: string, uploadId: string): Promise<{ part: number; etag: string; size: number }[]> {
+    const client = this.clients.internal as unknown as {
+      listParts(bucket: string, key: string, uploadId: string): Promise<{ part: number; etag: string; size: number }[]>;
+    };
+    const parts = await client.listParts(this.bucket, key, uploadId);
+    return parts.map((part) => ({ part: part.part, etag: part.etag, size: part.size }));
+  }
+
+  async completeMultipart(key: string, uploadId: string, parts: { part: number; etag: string }[]): Promise<void> {
+    await this.clients.internal.completeMultipartUpload(this.bucket, key, uploadId, parts);
+  }
+
+  async abortMultipart(key: string, uploadId: string): Promise<void> {
+    try {
+      await this.clients.internal.abortMultipartUpload(this.bucket, key, uploadId);
+    } catch (error) {
+      this.logger.warn(`Could not abort multipart upload of "${key}": ${errorMessage(error)}`);
+    }
+  }
+
+  /** Downloads an object to a local file (for ffmpeg). */
+  async downloadToFile(key: string, filePath: string): Promise<void> {
+    await this.clients.internal.fGetObject(this.bucket, key, filePath);
+  }
+
+  /** Small text objects (HLS playlists). */
+  async readText(key: string): Promise<string> {
+    const stream = await this.clients.internal.getObject(this.bucket, key);
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string));
+    return Buffer.concat(chunks).toString('utf8');
+  }
+
+  /** Every object key under a prefix ("hls/v1/"). */
+  async listKeys(prefix: string): Promise<string[]> {
+    const keys: string[] = [];
+    const stream = this.clients.internal.listObjectsV2(this.bucket, prefix, true);
+    for await (const item of stream as AsyncIterable<{ name?: string }>) {
+      if (item.name) keys.push(item.name);
+    }
+    return keys;
+  }
+
+  /** Best effort removal of everything under a prefix. */
+  async removePrefix(prefix: string): Promise<void> {
+    try {
+      await this.remove(await this.listKeys(prefix));
+    } catch (error) {
+      this.logger.warn(`Could not clean up "${prefix}": ${errorMessage(error)}`);
+    }
+  }
+
   /** Best effort: a failed delete is logged, never thrown (the DB row is already gone). */
   async remove(keys: string[]): Promise<void> {
     if (keys.length === 0) return;

@@ -23,8 +23,19 @@ RUN npx nx run api:prune --configuration=production
 WORKDIR /app/dist/apps/api
 RUN npm ci --omit=dev --ignore-scripts
 
+# ---- Migrations ----
+# One-shot image that applies pending Prisma migrations, then exits:
+#   docker build -f apps/api/Dockerfile --target migrate -t polaris-api-migrate .
+#   docker run --rm -e DATABASE_URL=... polaris-api-migrate
+FROM builder AS migrate
+WORKDIR /app
+CMD ["npx", "prisma", "migrate", "deploy", "--config", "apps/api/prisma.config.ts"]
+
 # ---- Runtime Stage ----
 FROM node:22-alpine AS runner
+
+# ffmpeg/ffprobe: HLS transcoding of lesson videos and assignment video checks.
+RUN apk add --no-cache ffmpeg
 
 WORKDIR /app
 

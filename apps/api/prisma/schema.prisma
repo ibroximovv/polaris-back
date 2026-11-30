@@ -14,6 +14,8 @@ datasource db {
 enum UserRole {
   USER
   ADMIN
+  /// Everything ADMIN can, plus managing admins and reading the audit log.
+  SUPER_ADMIN
 }
 
 model User {
@@ -29,13 +31,22 @@ model User {
   /// argon2 hash of the current refresh token; null when logged out.
   refresh_token_hash String?
   last_login_at      DateTime?
+  /// Set once the phone number is confirmed with an SMS code. Not required to sign in yet.
+  phone_verified_at  DateTime?
   created_at         DateTime  @default(now())
   updated_at         DateTime  @updatedAt
 
-  lesson_progress LessonProgress[]
-  module_progress ModuleProgress[]
-  test_attempts   TestAttempt[]
-  uploads         Upload[]
+  lesson_progress      LessonProgress[]
+  module_progress      ModuleProgress[]
+  test_attempts        TestAttempt[]
+  uploads              Upload[]
+  audit_logs           AuditLog[]
+  notifications        Notification[]
+  push_devices         PushDevice[]
+  certificates         Certificate[]    @relation("CertificateOwner")
+  issued_certificates  Certificate[]    @relation("CertificateIssuer")
+  submissions          Submission[]     @relation("SubmissionOwner")
+  reviewed_submissions Submission[]     @relation("SubmissionReviewer")
 
   @@map("users")
 }
@@ -53,22 +64,25 @@ enum UploadStatus {
 /// A file stored in MinIO. Attached to at most one owner (lesson video or material);
 /// deleting the owner deletes the upload and its object.
 model Upload {
-  id          String       @id @default(uuid()) @db.Uuid
+  id           String       @id @default(uuid()) @db.Uuid
   /// Object key in the storage bucket.
-  object_key  String       @unique
+  object_key   String       @unique
   /// Original file name (used for downloads).
-  file_name   String
-  mime_type   String
+  file_name    String
+  mime_type    String
   /// Bytes; for PENDING the declared size, then the stored size.
-  size        BigInt
-  status      UploadStatus @default(READY)
-  uploaded_by String?      @db.Uuid
-  created_at  DateTime     @default(now())
-  updated_at  DateTime     @updatedAt
+  size         BigInt
+  status       UploadStatus @default(READY)
+  /// S3 multipart upload id while a resumable upload is in progress (null otherwise).
+  multipart_id String?
+  uploaded_by  String?      @db.Uuid
+  created_at   DateTime     @default(now())
+  updated_at   DateTime     @updatedAt
 
   user            User?           @relation(fields: [uploaded_by], references: [id], onDelete: SetNull)
   lesson_video    LessonVideo?
   lesson_material LessonMaterial?
+  submission      Submission?
 
   @@index([status, created_at])
   @@map("uploads")
@@ -79,16 +93,27 @@ model Upload {
 // ---------------------------------------------------------------------------
 
 model Course {
-  id           String   @id @default(uuid()) @db.Uuid
-  title        String
-  description  String?
-  cover_url    String?
+  id                    String   @id @default(uuid()) @db.Uuid
+  /// URL-friendly unique name for public pages and SEO, e.g. "gid-tayyorlash".
+  slug                  String?  @unique
+  title                 String
+  /// One-line summary for the home page.
+  subtitle              String?
+  description           String?
+  cover_url             String?
+  /// "What you will learn" bullet points, in display order.
+  learning_outcomes     String[] @default([])
+  /// Share of tests in the final score, percent. Assignments get the rest (all tests when the course has none).
+  test_weight           Int      @default(70)
+  /// Final score (0-100) needed for a certificate.
+  certificate_min_score Int      @default(60)
   /// Students only see published courses.
-  is_published Boolean  @default(false)
-  created_at   DateTime @default(now())
-  updated_at   DateTime @updatedAt
+  is_published          Boolean  @default(false)
+  created_at            DateTime @default(now())
+  updated_at            DateTime @updatedAt
 
-  modules CourseModule[]
+  modules      CourseModule[]
+  certificates Certificate[]
 
   @@map("courses")
 }
@@ -103,11 +128,12 @@ model CourseModule {
   created_at  DateTime @default(now())
   updated_at  DateTime @updatedAt
 
-  course   Course           @relation(fields: [course_id], references: [id], onDelete: Cascade)
-  lessons  Lesson[]
+  course     Course           @relation(fields: [course_id], references: [id], onDelete: Cascade)
+  lessons    Lesson[]
   /// Final test of the module; opens after every lesson of the module is completed.
-  test     LessonTest?
-  progress ModuleProgress[]
+  test       LessonTest?
+  assignment Assignment?
+  progress   ModuleProgress[]
 
   @@index([course_id, position])
   @@map("course_modules")
@@ -137,16 +163,30 @@ model Lesson {
 }
 
 /// The single video of a lesson: an uploaded file (`upload_id`) or an external link (`external_url`), exactly one.
+enum HlsStatus {
+  /// Not transcoded (external link, or HLS disabled).
+  NONE
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
 model LessonVideo {
-  id           String   @id @default(uuid()) @db.Uuid
-  lesson_id    String   @unique @db.Uuid
-  upload_id    String?  @unique @db.Uuid
+  id           String    @id @default(uuid()) @db.Uuid
+  lesson_id    String    @unique @db.Uuid
+  upload_id    String?   @unique @db.Uuid
   external_url String?
   title        String?
   /// Length in seconds. Watch progress is measured against it; null = not tracked/required.
   duration     Int?
-  created_at   DateTime @default(now())
-  updated_at   DateTime @updatedAt
+  /// HLS copy of an uploaded video (external links are never transcoded).
+  hls_status   HlsStatus @default(NONE)
+  /// Object key prefix of the HLS files: `<prefix>/index.m3u8`, `<prefix>/segment_000.ts`...
+  hls_prefix   String?
+  hls_error    String?
+  created_at   DateTime  @default(now())
+  updated_at   DateTime  @updatedAt
 
   lesson Lesson  @relation(fields: [lesson_id], references: [id], onDelete: Cascade)
   upload Upload? @relation(fields: [upload_id], references: [id], onDelete: Restrict)
@@ -319,4 +359,289 @@ model ModuleProgress {
   @@unique([user_id, module_id])
   @@index([module_id])
   @@map("module_progress")
+}
+
+// ---------------------------------------------------------------------------
+// One-time SMS codes (phone verification, password reset)
+// ---------------------------------------------------------------------------
+
+enum OtpPurpose {
+  VERIFY_PHONE
+  RESET_PASSWORD
+}
+
+/// A one-time code sent by SMS. Only its hash is stored; a code is used once.
+model OtpCode {
+  id          String     @id @default(uuid()) @db.Uuid
+  /// E.164, e.g. +998901234567
+  phone       String
+  purpose     OtpPurpose
+  /// argon2 hash of the code.
+  code_hash   String
+  /// Wrong guesses so far; the code stops working at OTP_MAX_ATTEMPTS.
+  attempts    Int        @default(0)
+  expires_at  DateTime
+  consumed_at DateTime?
+  created_at  DateTime   @default(now())
+  updated_at  DateTime   @updatedAt
+
+  @@index([phone, purpose, created_at])
+  @@map("otp_codes")
+}
+
+// ---------------------------------------------------------------------------
+// Site content edited by admins: FAQ and static pages (contacts, certificate...)
+// ---------------------------------------------------------------------------
+
+model Faq {
+  id           String   @id @default(uuid()) @db.Uuid
+  question     String
+  /// Markdown.
+  answer       String
+  position     Int      @default(0)
+  is_published Boolean  @default(true)
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  @@index([position])
+  @@map("faqs")
+}
+
+model Page {
+  id               String   @id @default(uuid()) @db.Uuid
+  /// URL name, e.g. "contacts", "certificate", "about".
+  slug             String   @unique
+  title            String
+  /// Markdown.
+  content          String   @default("")
+  meta_title       String?
+  meta_description String?
+  is_published     Boolean  @default(true)
+  created_at       DateTime @default(now())
+  updated_at       DateTime @updatedAt
+
+  @@map("pages")
+}
+
+// ---------------------------------------------------------------------------
+// Admin: audit log of every change made by staff
+// ---------------------------------------------------------------------------
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actor_id    String?  @db.Uuid
+  actor_role  UserRole
+  /// HTTP method + route pattern, e.g. "PATCH /api/v1/courses/:id".
+  action      String
+  /// First route segment after the version, e.g. "courses".
+  entity      String
+  entity_id   String?
+  /// Request body with secrets removed.
+  changes     Json?
+  status_code Int
+  ip          String?
+  user_agent  String?
+  created_at  DateTime @default(now())
+
+  actor User? @relation(fields: [actor_id], references: [id], onDelete: SetNull)
+
+  @@index([created_at])
+  @@index([entity, entity_id])
+  @@index([actor_id])
+  @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Notifications: stored in-app, pushed live over socket.io and to devices (FCM)
+// ---------------------------------------------------------------------------
+
+enum NotificationType {
+  SYSTEM
+  CERTIFICATE_ELIGIBLE
+  CERTIFICATE_ISSUED
+  SUBMISSION_REVIEWED
+  SUBMISSION_FAILED
+}
+
+model Notification {
+  id         String           @id @default(uuid()) @db.Uuid
+  user_id    String           @db.Uuid
+  type       NotificationType
+  title      String
+  body       String
+  /// Extra fields for the client (ids to open), string values only.
+  data       Json             @default("{}")
+  read_at    DateTime?
+  created_at DateTime         @default(now())
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, created_at])
+  @@map("notifications")
+}
+
+enum PushPlatform {
+  WEB
+  ANDROID
+  IOS
+}
+
+/// A device that receives push notifications (FCM registration token).
+model PushDevice {
+  id           String       @id @default(uuid()) @db.Uuid
+  user_id      String       @db.Uuid
+  token        String       @unique
+  platform     PushPlatform
+  last_seen_at DateTime     @default(now())
+  created_at   DateTime     @default(now())
+  updated_at   DateTime     @updatedAt
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("push_devices")
+}
+
+// ---------------------------------------------------------------------------
+// Certificates: eligibility from scores; the paper certificate is collected offline
+// ---------------------------------------------------------------------------
+
+enum CertificateStatus {
+  /// Every module done and the final score is high enough.
+  ELIGIBLE
+  /// Handed over at the learning centre.
+  ISSUED
+}
+
+model Certificate {
+  id               String            @id @default(uuid()) @db.Uuid
+  user_id          String            @db.Uuid
+  course_id        String            @db.Uuid
+  status           CertificateStatus @default(ELIGIBLE)
+  /// 0-100, by the course rule (test_weight).
+  final_score      Int
+  test_score       Int
+  /// null when the course has no assignments.
+  assignment_score Int?
+  eligible_at      DateTime          @default(now())
+  issued_at        DateTime?
+  issued_by        String?           @db.Uuid
+  note             String?
+  created_at       DateTime          @default(now())
+  updated_at       DateTime          @updatedAt
+
+  user   User   @relation("CertificateOwner", fields: [user_id], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [course_id], references: [id], onDelete: Cascade)
+  issuer User?  @relation("CertificateIssuer", fields: [issued_by], references: [id], onDelete: SetNull)
+
+  @@unique([user_id, course_id])
+  @@index([course_id, status])
+  @@map("certificates")
+}
+
+// ---------------------------------------------------------------------------
+// Practical assignments: the student records a video; staff (and later AI) give feedback
+// ---------------------------------------------------------------------------
+
+/// One practical assignment per module (e.g. "give a 3-minute tour of the Registan").
+model Assignment {
+  id                   String   @id @default(uuid()) @db.Uuid
+  module_id            String   @unique @db.Uuid
+  title                String
+  /// Markdown.
+  instructions         String
+  /// Speech languages the student may choose (ISO 639-1: en, it, fr...).
+  languages            String[] @default([])
+  /// Longest accepted video, seconds.
+  max_duration_seconds Int      @default(300)
+  /// Submissions per student; null = unlimited.
+  max_attempts         Int?     @default(3)
+  max_points           Int      @default(100)
+  created_at           DateTime @default(now())
+  updated_at           DateTime @updatedAt
+
+  module      CourseModule @relation(fields: [module_id], references: [id], onDelete: Cascade)
+  submissions Submission[]
+
+  @@map("assignments")
+}
+
+enum SubmissionStatus {
+  /// Video uploaded; checks (duration, format) not finished.
+  UPLOADED
+  /// Being checked or analysed by the worker.
+  PROCESSING
+  /// Ready for review (analysis attached when AI is enabled).
+  READY
+  /// Staff reviewed it and gave points.
+  REVIEWED
+  /// Rejected by the checks (too long, broken file...).
+  FAILED
+}
+
+model Submission {
+  id               String           @id @default(uuid()) @db.Uuid
+  assignment_id    String           @db.Uuid
+  user_id          String           @db.Uuid
+  upload_id        String           @unique @db.Uuid
+  /// ISO 639-1 code chosen by the student.
+  language         String
+  status           SubmissionStatus @default(UPLOADED)
+  /// Measured by ffprobe, seconds.
+  duration_seconds Int?
+  error            String?
+  /// Points given by staff (0..assignment.max_points).
+  score            Int?
+  /// Overall comment from staff.
+  review_comment   String?
+  reviewed_by      String?          @db.Uuid
+  reviewed_at      DateTime?
+  created_at       DateTime         @default(now())
+  updated_at       DateTime         @updatedAt
+
+  assignment Assignment     @relation(fields: [assignment_id], references: [id], onDelete: Cascade)
+  user       User           @relation("SubmissionOwner", fields: [user_id], references: [id], onDelete: Cascade)
+  upload     Upload         @relation(fields: [upload_id], references: [id], onDelete: Restrict)
+  reviewer   User?          @relation("SubmissionReviewer", fields: [reviewed_by], references: [id], onDelete: SetNull)
+  feedback   FeedbackItem[]
+
+  @@index([assignment_id, user_id])
+  @@index([status])
+  @@map("submissions")
+}
+
+enum FeedbackKind {
+  GRAMMAR
+  VOCABULARY
+  SPEAKING
+  OTHER
+}
+
+enum FeedbackSource {
+  AI
+  STAFF
+}
+
+/// One remark on a submission, optionally tied to a moment of the video.
+model FeedbackItem {
+  id            String         @id @default(uuid()) @db.Uuid
+  submission_id String         @db.Uuid
+  kind          FeedbackKind
+  source        FeedbackSource
+  /// Where in the video, seconds.
+  start_seconds Float?
+  end_seconds   Float?
+  /// What was said (for grammar/vocabulary).
+  original      String?
+  /// Corrected version.
+  suggestion    String?
+  comment       String
+  author_id     String?        @db.Uuid
+  created_at    DateTime       @default(now())
+  updated_at    DateTime       @updatedAt
+
+  submission Submission @relation(fields: [submission_id], references: [id], onDelete: Cascade)
+
+  @@index([submission_id])
+  @@map("feedback_items")
 }

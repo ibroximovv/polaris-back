@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import * as argon2 from 'argon2';
@@ -6,6 +6,7 @@ import { envs } from '../../config/envs';
 import { makeUserRecord } from '../users/users.service.spec';
 import { toUserResponse, UsersService } from '../users/users.service';
 import { AuthService } from './auth.service';
+import { OtpService } from './otp.service';
 
 jest.mock('argon2', () => ({ hash: jest.fn(), verify: jest.fn() }));
 const hash = argon2.hash as jest.MockedFunction<typeof argon2.hash>;
@@ -16,10 +17,12 @@ describe('AuthService', () => {
     findByPhone: jest.fn(),
     findByEmail: jest.fn(),
     findByIdOrNull: jest.fn(),
+    findRecordById: jest.fn(),
     createRecord: jest.fn(),
     updateRecord: jest.fn(),
   };
   const jwtService = { signAsync: jest.fn(), verifyAsync: jest.fn() };
+  const otpService = { send: jest.fn(), verify: jest.fn() };
   let service: AuthService;
   const user = makeUserRecord();
 
@@ -34,6 +37,7 @@ describe('AuthService', () => {
         AuthService,
         { provide: UsersService, useValue: usersService },
         { provide: JwtService, useValue: jwtService },
+        { provide: OtpService, useValue: otpService },
       ],
     }).compile();
     service = moduleRef.get(AuthService);
@@ -196,6 +200,81 @@ describe('AuthService', () => {
       const error = new Error('User #x not found');
       usersService.updateRecord.mockRejectedValue(error);
       await expect(service.logout('x')).rejects.toBe(error);
+    });
+  });
+
+  describe('forgotPassword', () => {
+    const sent = { expires_in: envs.OTP_TTL, resend_in: envs.OTP_RESEND_INTERVAL };
+
+    it('sends a reset code to a registered phone', async () => {
+      usersService.findByPhone.mockResolvedValue(user);
+      otpService.send.mockResolvedValue({ ...sent, debug_code: '123456' });
+      await expect(service.forgotPassword(user.phone)).resolves.toEqual({ ...sent, debug_code: '123456' });
+      expect(otpService.send).toHaveBeenCalledWith(user.phone, 'RESET_PASSWORD');
+    });
+
+    it('answers the same for an unknown phone without sending', async () => {
+      usersService.findByPhone.mockResolvedValue(null);
+      await expect(service.forgotPassword('+998900000000')).resolves.toEqual(sent);
+      expect(otpService.send).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resetPassword', () => {
+    const dto = { phone: user.phone, code: '123456', new_password: 'NewSecret123' };
+
+    it('sets the new password and revokes sessions', async () => {
+      usersService.findByPhone.mockResolvedValue(user);
+      await service.resetPassword(dto);
+      expect(otpService.verify).toHaveBeenCalledWith(user.phone, 'RESET_PASSWORD', '123456');
+      expect(usersService.updateRecord).toHaveBeenCalledWith(user.id, {
+        password: 'hash(NewSecret123)',
+        refresh_token_hash: null,
+        phone_verified_at: expect.any(Date),
+      });
+    });
+
+    it('rejects an unknown phone', async () => {
+      usersService.findByPhone.mockResolvedValue(null);
+      await expect(service.resetPassword(dto)).rejects.toThrow(BadRequestException);
+      expect(usersService.updateRecord).not.toHaveBeenCalled();
+    });
+
+    it('keeps the password when the code is wrong', async () => {
+      usersService.findByPhone.mockResolvedValue(user);
+      otpService.verify.mockRejectedValue(new BadRequestException('Invalid or expired code'));
+      await expect(service.resetPassword(dto)).rejects.toThrow(BadRequestException);
+      expect(usersService.updateRecord).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('sendPhoneCode', () => {
+    it("sends a code to the user's phone", async () => {
+      usersService.findRecordById.mockResolvedValue(user);
+      otpService.send.mockResolvedValue({ expires_in: 300, resend_in: 60 });
+      await service.sendPhoneCode(user.id);
+      expect(otpService.send).toHaveBeenCalledWith(user.phone, 'VERIFY_PHONE');
+    });
+
+    it('rejects an already verified phone', async () => {
+      usersService.findRecordById.mockResolvedValue({ ...user, phone_verified_at: new Date() });
+      await expect(service.sendPhoneCode(user.id)).rejects.toThrow(ConflictException);
+    });
+  });
+
+  describe('verifyPhone', () => {
+    it('marks the phone as verified', async () => {
+      usersService.findRecordById.mockResolvedValue(user);
+      const result = await service.verifyPhone(user.id, '123456');
+      expect(otpService.verify).toHaveBeenCalledWith(user.phone, 'VERIFY_PHONE', '123456');
+      expect(result.phone_verified_at).toEqual(expect.any(String));
+    });
+
+    it('fails on a wrong code', async () => {
+      usersService.findRecordById.mockResolvedValue(user);
+      otpService.verify.mockRejectedValue(new BadRequestException('Invalid or expired code'));
+      await expect(service.verifyPhone(user.id, '000000')).rejects.toThrow(BadRequestException);
+      expect(usersService.updateRecord).not.toHaveBeenCalled();
     });
   });
 });

@@ -33,3 +33,28 @@ export interface PresignedUpload {
     expires_at: string;
   };
 }
+
+/**
+ * Resumable upload (S3 multipart) for big videos: split the file into `part_size` chunks,
+ * get signed PUT links for part numbers 1..part_count, PUT each chunk and keep the response
+ * `ETag` header, then complete with every { part_number, etag }. After a broken connection,
+ * `GET .../parts` tells which parts are already stored.
+ */
+export interface MultipartUpload {
+  upload: Upload;
+  part_size: number;
+  part_count: number;
+}
+
+export interface UploadPartUrl {
+  part_number: number;
+  /** PUT the chunk here (no extra headers needed). */
+  url: string;
+  expires_at: string;
+}
+
+export interface UploadedPart {
+  part_number: number;
+  etag: string;
+  size: number;
+}

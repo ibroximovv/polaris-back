@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { AuthUser } from '../auth/auth.types';
 import { ProgressService } from '../progress/progress.service';
+import { LessonHlsService } from './lesson-hls.service';
 import { LessonMediaService } from './lesson-media.service';
 import { makeMaterial, makeVideo } from './lesson-media.test-helpers';
 import { type LessonRecord, LessonsService } from './lessons.service';
@@ -32,7 +33,10 @@ describe('LessonsService', () => {
     listMaterials: jest.fn(),
     uploadIdsOfLesson: jest.fn(),
     deleteUploads: jest.fn(),
+    hlsPrefixOfLesson: jest.fn(),
+    removeHlsFiles: jest.fn(),
   };
+  const hls = { playlist: jest.fn() };
   let service: LessonsService;
 
   beforeEach(async () => {
@@ -43,6 +47,7 @@ describe('LessonsService', () => {
         { provide: PrismaService, useValue: prisma },
         { provide: ProgressService, useValue: progress },
         { provide: LessonMediaService, useValue: media },
+        { provide: LessonHlsService, useValue: hls },
       ],
     }).compile();
     service = moduleRef.get(LessonsService);
@@ -139,5 +144,12 @@ describe('LessonsService', () => {
       await expect(service.remove('nope')).rejects.toThrow(NotFoundException);
       expect(media.deleteUploads).not.toHaveBeenCalled();
     });
+  });
+
+  it('hlsPlaylist checks the lesson is open first', async () => {
+    progress.assertLessonOpen.mockResolvedValue({});
+    hls.playlist.mockResolvedValue('#EXTM3U');
+    await expect(service.hlsPlaylist({ id: 'u1', role: 'USER' }, 'l1')).resolves.toBe('#EXTM3U');
+    expect(progress.assertLessonOpen).toHaveBeenCalledWith({ id: 'u1', role: 'USER' }, 'l1');
   });
 });

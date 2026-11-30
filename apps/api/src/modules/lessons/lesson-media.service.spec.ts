@@ -8,6 +8,7 @@ import { Test } from '@nestjs/testing';
 import { PrismaService } from '../../prisma/prisma.service';
 import { UploadsService } from '../uploads/uploads.service';
 import { makeUpload } from '../uploads/uploads.test-helpers';
+import { LessonHlsService } from './lesson-hls.service';
 import { LessonMediaService } from './lesson-media.service';
 import { makeMaterial, makeVideo } from './lesson-media.test-helpers';
 
@@ -30,6 +31,7 @@ describe('LessonMediaService', () => {
     $transaction: jest.fn((items: Promise<unknown>[]) => Promise.all(items)),
   };
   const uploads = { getAttachable: jest.fn(), deleteUploads: jest.fn(), signedUrl: jest.fn() };
+  const hls = { enqueue: jest.fn(), removeFiles: jest.fn(), retry: jest.fn() };
   let service: LessonMediaService;
 
   beforeEach(async () => {
@@ -60,6 +62,7 @@ describe('LessonMediaService', () => {
         LessonMediaService,
         { provide: PrismaService, useValue: prisma },
         { provide: UploadsService, useValue: uploads },
+        { provide: LessonHlsService, useValue: hls },
       ],
     }).compile();
     service = moduleRef.get(LessonMediaService);
@@ -210,5 +213,36 @@ describe('LessonMediaService', () => {
     prisma.lessonVideo.findUnique.mockResolvedValue({ upload_id: 'v' });
     prisma.lessonMaterial.findMany.mockResolvedValue([{ upload_id: 'a' }, { upload_id: null }]);
     await expect(service.uploadIdsOfLesson('l1')).resolves.toEqual(['v', 'a']);
+  });
+
+  describe('HLS', () => {
+    it('queues a new uploaded video and drops the old HLS files', async () => {
+      prisma.lessonVideo.findUnique.mockResolvedValue(makeVideo({ upload_id: 'old', hls_prefix: 'hls/v1/old' }));
+      const result = await service.setVideo('l1', { upload_id: VIDEO_UPLOAD, duration: 300 });
+      expect(hls.removeFiles).toHaveBeenCalledWith('hls/v1/old');
+      expect(hls.enqueue).toHaveBeenCalledWith('v1', VIDEO_UPLOAD);
+      expect(result.hls_status).toBe('PENDING');
+      expect(prisma.lessonVideo.upsert.mock.calls[0][0].update).toMatchObject({ hls_status: 'NONE', hls_prefix: null });
+    });
+
+    it('keeps HLS when the same upload is sent again', async () => {
+      prisma.lessonVideo.findUnique.mockResolvedValue(makeVideo({ upload_id: VIDEO_UPLOAD, hls_status: 'READY' }));
+      await service.setVideo('l1', { upload_id: VIDEO_UPLOAD, duration: 300 });
+      expect(hls.enqueue).not.toHaveBeenCalled();
+      expect(prisma.lessonVideo.upsert.mock.calls[0][0].update).not.toHaveProperty('hls_status');
+    });
+
+    it('does not transcode external links', async () => {
+      await service.setVideo('l1', { url: 'https://cdn.x/v.mp4' });
+      expect(hls.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('removes HLS files with the video and retries on request', async () => {
+      prisma.lessonVideo.findUnique.mockResolvedValue(makeVideo({ hls_prefix: 'hls/v1/up1' }));
+      await service.removeVideo('l1');
+      expect(hls.removeFiles).toHaveBeenCalledWith('hls/v1/up1');
+      await service.retryHls('l1');
+      expect(hls.retry).toHaveBeenCalledWith('l1');
+    });
   });
 });

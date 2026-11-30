@@ -20,15 +20,16 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import type { Course, CourseDetail, PaginatedResponse } from '@nestjs-template/types';
+import type { Course, CourseDetail, PaginatedResponse, PublicCourseDetail } from '@nestjs-template/types';
 import { ApiPaginatedResponse } from '../../common/dto/paginated-response.dto';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 import { BEARER_AUTH } from '../../swagger/swagger.setup';
 import type { AuthUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Public } from '../auth/decorators/public.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CoursesService } from './courses.service';
-import { CourseDetailDto, CourseDto } from './dto/course-response.dto';
+import { CourseDetailDto, CourseDto, PublicCourseDetailDto } from './dto/course-response.dto';
 import { CreateCourseDto } from './dto/create-course.dto';
 import { UpdateCourseDto } from './dto/update-course.dto';
 
@@ -37,6 +38,24 @@ import { UpdateCourseDto } from './dto/update-course.dto';
 @Controller()
 export class CoursesController {
   constructor(private readonly coursesService: CoursesService) {}
+
+  // Public routes are declared before `:id` so "public" is never parsed as an id.
+  @Public()
+  @Get('public')
+  @ApiOperation({ summary: 'Public: published courses for the site (no sign-in; sort_by: created_at, title)' })
+  @ApiPaginatedResponse(CourseDto)
+  findPublished(@Query() query: PaginationQueryDto): Promise<PaginatedResponse<Course>> {
+    return this.coursesService.findPublished(query);
+  }
+
+  @Public()
+  @Get('public/:idOrSlug')
+  @ApiOperation({ summary: 'Public: course page by id or slug (description, outcomes, modules, lesson counts)' })
+  @ApiOkResponse({ type: PublicCourseDetailDto })
+  @ApiNotFoundResponse()
+  findPublic(@Param('idOrSlug') idOrSlug: string): Promise<PublicCourseDetail> {
+    return this.coursesService.findPublicDetail(idOrSlug);
+  }
 
   @Get()
   @ApiOperation({ summary: 'List courses (students see published ones only; sort_by: created_at, title)' })

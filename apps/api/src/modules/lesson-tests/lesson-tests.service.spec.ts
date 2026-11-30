@@ -6,6 +6,7 @@ import { ProgressService } from '../progress/progress.service';
 import { makeLesson, makeProgressRecord } from '../progress/progress.test-helpers';
 import { LessonTestsService } from './lesson-tests.service';
 import { makeQuestion, makeTest } from './lesson-tests.test-helpers';
+import { CertificatesService } from '../certificates/certificates.service';
 
 const student: AuthUser = { id: 'u1', role: 'USER' };
 const date = new Date('2026-01-01T00:00:00.000Z');
@@ -51,6 +52,7 @@ describe('LessonTestsService', () => {
         LessonTestsService,
         { provide: PrismaService, useValue: prisma },
         { provide: ProgressService, useValue: progress },
+        { provide: CertificatesService, useValue: { refresh: jest.fn() } },
       ],
     }).compile();
     service = moduleRef.get(LessonTestsService);

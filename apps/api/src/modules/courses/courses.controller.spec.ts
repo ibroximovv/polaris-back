@@ -4,7 +4,11 @@ import { CoursesController } from './courses.controller';
 import { CoursesService } from './courses.service';
 
 describe('CoursesController', () => {
-  const service = { findAllFor: jest.fn(), findDetail: jest.fn(), create: jest.fn(), update: jest.fn(), remove: jest.fn() };
+  const service = {
+    findAllFor: jest.fn(),
+    findPublished: jest.fn(),
+    findPublicDetail: jest.fn(), findDetail: jest.fn(), create: jest.fn(), update: jest.fn(), remove: jest.fn(),
+  };
   const user: AuthUser = { id: 'u1', role: 'USER' };
   let controller: CoursesController;
 
@@ -27,6 +31,10 @@ describe('CoursesController', () => {
     await expect(controller.findOne(user, 'c1')).resolves.toBe('detail');
     await expect(controller.create({ title: 'T' })).resolves.toBe('created');
     await expect(controller.update('c1', { is_published: true })).resolves.toBe('updated');
+    service.findPublished.mockResolvedValue('public list');
+    service.findPublicDetail.mockResolvedValue('public detail');
+    await expect(controller.findPublished(query)).resolves.toBe('public list');
+    await expect(controller.findPublic('guide')).resolves.toBe('public detail');
     await controller.remove('c1');
     expect(service.remove).toHaveBeenCalledWith('c1');
   });

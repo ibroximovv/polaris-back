@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import type { LessonMaterial, LessonVideo, MaterialType, MediaSource } from '@nestjs-template/types';
+import type { HlsStatus, LessonMaterial, LessonVideo, MaterialType, MediaSource } from '@nestjs-template/types';
 
 export class LessonVideoDto implements LessonVideo {
   @ApiProperty({ format: 'uuid' }) id!: string;
@@ -15,6 +15,9 @@ export class LessonVideoDto implements LessonVideo {
   duration!: number | null;
   @ApiPropertyOptional({ type: String, nullable: true, description: 'Signed or external link' }) url!: string | null;
   @ApiPropertyOptional({ type: String, nullable: true, format: 'date-time' }) url_expires_at!: string | null;
+  @ApiProperty({ enum: ['NONE', 'PENDING', 'PROCESSING', 'READY', 'FAILED'] }) hls_status!: HlsStatus;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'API path of the HLS playlist when READY (bearer auth)' })
+  hls_url!: string | null;
 }
 
 export class LessonMaterialDto implements LessonMaterial {

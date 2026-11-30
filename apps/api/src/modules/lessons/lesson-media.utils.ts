@@ -4,6 +4,7 @@ import type {
   LessonVideo as LessonVideoRecord,
 } from '../../generated/prisma/client';
 import type { UploadRecord } from '../uploads/uploads.utils';
+import { envs } from '../../config/envs';
 
 export type VideoWithUpload = LessonVideoRecord & { upload: UploadRecord | null };
 export type MaterialWithUpload = LessonMaterialRecord & { upload: UploadRecord | null };
@@ -39,7 +40,14 @@ export function toVideoResponse(record: VideoWithUpload, link: MediaLink | null)
     title: record.title,
     duration: record.duration,
     ...linkFields(link),
+    hls_status: record.hls_status,
+    hls_url: record.hls_status === 'READY' ? hlsPlaylistPath(record.lesson_id) : null,
   };
+}
+
+/** Public API path of a lesson's HLS playlist. */
+export function hlsPlaylistPath(lessonId: string): string {
+  return `/${envs.API_PREFIX}/v1/lessons/${lessonId}/video/hls.m3u8`;
 }
 
 export function toMaterialResponse(record: MaterialWithUpload, link: MediaLink | null): LessonMaterial {

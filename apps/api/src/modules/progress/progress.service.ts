@@ -47,6 +47,7 @@ import {
   toModuleTestProgress,
   toOrderedModule,
 } from './progress.utils';
+import { isStaff } from '../auth/roles';
 
 /** A lesson with the user's record and status, plus the course outline it belongs to. */
 export interface LessonContext {
@@ -81,7 +82,7 @@ interface CourseSnapshot {
   state: CourseState;
 }
 
-const isAdmin = (user: AuthUser): boolean => user.role === 'ADMIN';
+const isAdmin = (user: AuthUser): boolean => isStaff(user.role);
 
 /**
  * Learning progress rules, shared by the lessons and tests modules:
