@@ -15,14 +15,6 @@ export class PhoneDto {
   phone!: string;
 }
 
-export class VerifyPhoneDto {
-  @ApiProperty({ example: '123456', description: 'Code from the SMS' })
-  @Transform(trimCode)
-  @IsString()
-  @Matches(CODE_REGEX, { message: 'code must be 4-8 digits' })
-  code!: string;
-}
-
 export class ResetPasswordDto extends PhoneDto {
   @ApiProperty({ example: '123456', description: 'Code from the SMS' })
   @Transform(trimCode)

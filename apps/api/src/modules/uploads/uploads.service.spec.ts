@@ -15,17 +15,26 @@ import type { AuthUser } from '../auth/auth.types';
 import { UploadsService } from './uploads.service';
 import { makeUpload } from './uploads.test-helpers';
 
-jest.mock('node:fs/promises', () => ({ unlink: jest.fn(() => Promise.resolve()) }));
+jest.mock('node:fs/promises', () => ({
+  unlink: jest.fn(() => Promise.resolve()),
+}));
 const unlink = unlinkFile as unknown as jest.Mock;
 
 const admin: AuthUser = { id: 'a1', role: 'ADMIN' };
 const MAX_BYTES = envs.MEDIA_MAX_FILE_SIZE_MB * 1024 * 1024;
 const file = (name: string, mimetype: string, size = 100): Express.Multer.File =>
-  ({ originalname: name, mimetype, size, path: `/tmp/${name}` }) as Express.Multer.File;
+  ({
+    originalname: name,
+    mimetype,
+    size,
+    path: `/tmp/${name}`,
+  }) as Express.Multer.File;
 const owners = (video: boolean, material = false) => ({
   lesson_video: video ? { id: 'v1' } : null,
   lesson_material: material ? { id: 'm1' } : null,
   submission: null,
+  course_module_image: null,
+  course_module_file: null,
 });
 
 describe('UploadsService', () => {
@@ -60,9 +69,14 @@ describe('UploadsService', () => {
     unlink.mockResolvedValue(undefined);
     prisma.$transaction.mockImplementation((items: Promise<unknown>[]) => Promise.all(items));
     storage.buildKey.mockImplementation((prefix: string, name: string) => `${prefix}/${name}`);
-    storage.getDownloadUrl.mockResolvedValue({ url: 'http://signed', expires_at: new Date() });
+    storage.getDownloadUrl.mockResolvedValue({
+      url: 'http://signed',
+      expires_at: new Date(),
+    });
     prisma.upload.create.mockImplementation(({ data }) => Promise.resolve(makeUpload({ id: data.file_name, ...data })));
-    prisma.upload.update.mockImplementation(({ where, data }) => Promise.resolve(makeUpload({ id: where.id, ...data })));
+    prisma.upload.update.mockImplementation(({ where, data }) =>
+      Promise.resolve(makeUpload({ id: where.id, ...data })),
+    );
     const moduleRef = await Test.createTestingModule({
       providers: [
         UploadsService,
@@ -92,7 +106,9 @@ describe('UploadsService', () => {
 
     it('signs documents as attachments and media inline', async () => {
       await service.upload(admin, [file('b.pdf', 'application/pdf'), file('c.png', 'image/png')]);
-      expect(storage.getDownloadUrl.mock.calls[0][1]).toEqual({ attachmentName: 'b.pdf' });
+      expect(storage.getDownloadUrl.mock.calls[0][1]).toEqual({
+        attachmentName: 'b.pdf',
+      });
       expect(storage.getDownloadUrl.mock.calls[1][1]).toEqual({});
     });
 
@@ -114,10 +130,21 @@ describe('UploadsService', () => {
   describe('createPresigned', () => {
     it('reserves a PENDING upload and returns the MinIO form', async () => {
       const expires = new Date('2026-01-01T01:00:00.000Z');
-      storage.createUploadForm.mockResolvedValue({ url: 'http://minio/turizm', fields: { key: 'k' }, expires_at: expires });
-      const result = await service.createPresigned(admin, { file_name: 'big.mp4', mime_type: 'video/mp4', size: 1000 });
+      storage.createUploadForm.mockResolvedValue({
+        url: 'http://minio/turizm',
+        fields: { key: 'k' },
+        expires_at: expires,
+      });
+      const result = await service.createPresigned(admin, {
+        file_name: 'big.mp4',
+        mime_type: 'video/mp4',
+        size: 1000,
+      });
       expect(storage.createUploadForm).toHaveBeenCalledWith(expect.stringMatching(/big\.mp4$/), 'video/mp4', MAX_BYTES);
-      expect(prisma.upload.create.mock.calls[0][0].data).toMatchObject({ status: 'PENDING', size: BigInt(1000) });
+      expect(prisma.upload.create.mock.calls[0][0].data).toMatchObject({
+        status: 'PENDING',
+        size: BigInt(1000),
+      });
       expect(result.upload).toMatchObject({ status: 'PENDING', url: null });
       expect(result.form).toEqual({
         method: 'POST',
@@ -131,10 +158,18 @@ describe('UploadsService', () => {
 
     it('rejects disallowed types and too large files', async () => {
       await expect(
-        service.createPresigned(admin, { file_name: 'x.exe', mime_type: 'application/x-msdownload', size: 1 }),
+        service.createPresigned(admin, {
+          file_name: 'x.exe',
+          mime_type: 'application/x-msdownload',
+          size: 1,
+        }),
       ).rejects.toThrow(UnsupportedMediaTypeException);
       await expect(
-        service.createPresigned(admin, { file_name: 'a.mp4', mime_type: 'video/mp4', size: MAX_BYTES + 1 }),
+        service.createPresigned(admin, {
+          file_name: 'a.mp4',
+          mime_type: 'video/mp4',
+          size: MAX_BYTES + 1,
+        }),
       ).rejects.toThrow(PayloadTooLargeException);
       expect(prisma.upload.create).not.toHaveBeenCalled();
     });
@@ -142,16 +177,26 @@ describe('UploadsService', () => {
     it('answers 503 when presigning fails', async () => {
       storage.createUploadForm.mockRejectedValue(new Error('down'));
       await expect(
-        service.createPresigned(admin, { file_name: 'a.mp4', mime_type: 'video/mp4', size: 1 }),
+        service.createPresigned(admin, {
+          file_name: 'a.mp4',
+          mime_type: 'video/mp4',
+          size: 1,
+        }),
       ).rejects.toThrow(ServiceUnavailableException);
     });
   });
 
   describe('complete', () => {
     it('marks the upload READY with the stored size and type', async () => {
-      prisma.upload.findUnique.mockResolvedValue({ ...makeUpload({ status: 'PENDING' }), ...owners(false) });
+      prisma.upload.findUnique.mockResolvedValue({
+        ...makeUpload({ status: 'PENDING' }),
+        ...owners(false),
+      });
       storage.stat.mockResolvedValue({ size: 4096, mime_type: 'video/mp4' });
-      await expect(service.complete('up1')).resolves.toMatchObject({ status: 'READY', size: 4096 });
+      await expect(service.complete('up1')).resolves.toMatchObject({
+        status: 'READY',
+        size: 4096,
+      });
       expect(prisma.upload.update).toHaveBeenCalledWith({
         where: { id: 'up1' },
         data: { status: 'READY', size: BigInt(4096), mime_type: 'video/mp4' },
@@ -159,13 +204,22 @@ describe('UploadsService', () => {
     });
 
     it('fails while the file is not in storage; is idempotent once READY', async () => {
-      prisma.upload.findUnique.mockResolvedValueOnce({ ...makeUpload({ status: 'PENDING' }), ...owners(false) });
+      prisma.upload.findUnique.mockResolvedValueOnce({
+        ...makeUpload({ status: 'PENDING' }),
+        ...owners(false),
+      });
       storage.stat.mockResolvedValue(null);
       await expect(service.complete('up1')).rejects.toThrow(
         new BadRequestException('The file of upload #up1 has not been uploaded yet'),
       );
-      prisma.upload.findUnique.mockResolvedValueOnce({ ...makeUpload(), ...owners(true) });
-      await expect(service.complete('up1')).resolves.toMatchObject({ status: 'READY', attached: true });
+      prisma.upload.findUnique.mockResolvedValueOnce({
+        ...makeUpload(),
+        ...owners(true),
+      });
+      await expect(service.complete('up1')).resolves.toMatchObject({
+        status: 'READY',
+        attached: true,
+      });
     });
 
     it('404s for an unknown upload', async () => {
@@ -177,15 +231,23 @@ describe('UploadsService', () => {
 
   describe('remove', () => {
     it('deletes an unattached upload with its file', async () => {
-      prisma.upload.findUnique.mockResolvedValue({ ...makeUpload(), ...owners(false) });
+      prisma.upload.findUnique.mockResolvedValue({
+        ...makeUpload(),
+        ...owners(false),
+      });
       prisma.upload.findMany.mockResolvedValue([{ object_key: 'uploads/2026/01/up1.mp4' }]);
       await service.remove('up1');
-      expect(prisma.upload.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['up1'] } } });
+      expect(prisma.upload.deleteMany).toHaveBeenCalledWith({
+        where: { id: { in: ['up1'] } },
+      });
       expect(storage.remove).toHaveBeenCalledWith(['uploads/2026/01/up1.mp4']);
     });
 
     it('refuses an attached upload', async () => {
-      prisma.upload.findUnique.mockResolvedValue({ ...makeUpload(), ...owners(false, true) });
+      prisma.upload.findUnique.mockResolvedValue({
+        ...makeUpload(),
+        ...owners(false, true),
+      });
       await expect(service.remove('up1')).rejects.toThrow(ConflictException);
       expect(prisma.upload.deleteMany).not.toHaveBeenCalled();
     });
@@ -193,21 +255,63 @@ describe('UploadsService', () => {
 
   describe('getAttachable', () => {
     it('returns a READY, free upload that fits the target', async () => {
-      prisma.upload.findUnique.mockResolvedValue({ ...makeUpload(), ...owners(false) });
+      prisma.upload.findUnique.mockResolvedValue({
+        ...makeUpload(),
+        ...owners(false),
+      });
       await expect(service.getAttachable('up1', 'video')).resolves.toMatchObject({ id: 'up1' });
     });
 
     it('rejects unknown, pending, attached and wrong-type uploads', async () => {
       prisma.upload.findUnique.mockResolvedValueOnce(null);
       await expect(service.getAttachable('x', 'video')).rejects.toThrow(new BadRequestException('Upload #x not found'));
-      prisma.upload.findUnique.mockResolvedValueOnce({ ...makeUpload({ status: 'PENDING' }), ...owners(false) });
+      prisma.upload.findUnique.mockResolvedValueOnce({
+        ...makeUpload({ status: 'PENDING' }),
+        ...owners(false),
+      });
       await expect(service.getAttachable('up1', 'video')).rejects.toThrow(BadRequestException);
-      prisma.upload.findUnique.mockResolvedValueOnce({ ...makeUpload(), ...owners(true) });
+      prisma.upload.findUnique.mockResolvedValueOnce({
+        ...makeUpload(),
+        ...owners(true),
+      });
       await expect(service.getAttachable('up1', 'video')).rejects.toThrow(ConflictException);
-      prisma.upload.findUnique.mockResolvedValueOnce({ ...makeUpload({ mime_type: 'application/pdf' }), ...owners(false) });
+      prisma.upload.findUnique.mockResolvedValueOnce({
+        ...makeUpload({ mime_type: 'application/pdf' }),
+        ...owners(false),
+      });
       await expect(service.getAttachable('up1', 'video')).rejects.toThrow(UnsupportedMediaTypeException);
-      prisma.upload.findUnique.mockResolvedValueOnce({ ...makeUpload(), ...owners(false) });
+      prisma.upload.findUnique.mockResolvedValueOnce({
+        ...makeUpload(),
+        ...owners(false),
+      });
       await expect(service.getAttachable('up1', 'material')).rejects.toThrow(UnsupportedMediaTypeException);
+    });
+
+    it('accepts only images for the image target', async () => {
+      prisma.upload.findUnique.mockResolvedValueOnce({
+        ...makeUpload({ mime_type: 'image/png' }),
+        ...owners(false),
+      });
+      await expect(service.getAttachable('up1', 'image')).resolves.toMatchObject({ id: 'up1' });
+      prisma.upload.findUnique.mockResolvedValueOnce({
+        ...makeUpload({ mime_type: 'application/pdf' }),
+        ...owners(false),
+      });
+      await expect(service.getAttachable('up1', 'image')).rejects.toThrow(UnsupportedMediaTypeException);
+    });
+  });
+
+  it('toMediaFile returns the file details with a signed link', async () => {
+    const expires = new Date('2026-12-01T00:00:00.000Z');
+    storage.getDownloadUrl.mockResolvedValue({
+      url: 'http://signed',
+      expires_at: expires,
+    });
+    await expect(service.toMediaFile(makeUpload({ mime_type: 'image/png' }))).resolves.toMatchObject({
+      upload_id: 'up1',
+      mime_type: 'image/png',
+      url: 'http://signed',
+      url_expires_at: expires.toISOString(),
     });
   });
 
@@ -220,18 +324,39 @@ describe('UploadsService', () => {
   describe('resumable uploads', () => {
     const student = { id: 'u1', role: 'USER' as const };
     const pending = (overrides = {}) =>
-      makeUpload({ id: 'mp1', status: 'PENDING', multipart_id: 's3-id', uploaded_by: 'u1', ...overrides });
+      makeUpload({
+        id: 'mp1',
+        status: 'PENDING',
+        multipart_id: 's3-id',
+        uploaded_by: 'u1',
+        ...overrides,
+      });
 
     it('starts a multipart upload with part size and count', async () => {
       storage.initMultipart.mockResolvedValue('s3-id');
-      const result = await service.createMultipart(student, { file_name: 'tour.mp4', mime_type: 'video/mp4', size: 25 * 1024 * 1024 });
-      expect(result).toMatchObject({ part_size: envs.UPLOAD_PART_SIZE_MB * 1024 * 1024, part_count: 3 });
-      expect(prisma.upload.create.mock.calls[0][0].data).toMatchObject({ status: 'PENDING', multipart_id: 's3-id', uploaded_by: 'u1' });
+      const result = await service.createMultipart(student, {
+        file_name: 'tour.mp4',
+        mime_type: 'video/mp4',
+        size: 25 * 1024 * 1024,
+      });
+      expect(result).toMatchObject({
+        part_size: envs.UPLOAD_PART_SIZE_MB * 1024 * 1024,
+        part_count: 3,
+      });
+      expect(prisma.upload.create.mock.calls[0][0].data).toMatchObject({
+        status: 'PENDING',
+        multipart_id: 's3-id',
+        uploaded_by: 'u1',
+      });
     });
 
     it('limits students to videos and the submission size', async () => {
       await expect(
-        service.createMultipart(student, { file_name: 'a.pdf', mime_type: 'application/pdf', size: 10 }),
+        service.createMultipart(student, {
+          file_name: 'a.pdf',
+          mime_type: 'application/pdf',
+          size: 10,
+        }),
       ).rejects.toThrow(UnsupportedMediaTypeException);
       await expect(
         service.createMultipart(student, {
@@ -269,7 +394,11 @@ describe('UploadsService', () => {
         { part: 1, etag: 'a' },
         { part: 2, etag: 'b' },
       ]);
-      expect(prisma.upload.update.mock.calls[0][0].data).toEqual({ status: 'READY', multipart_id: null, size: BigInt(2048) });
+      expect(prisma.upload.update.mock.calls[0][0].data).toEqual({
+        status: 'READY',
+        multipart_id: null,
+        size: BigInt(2048),
+      });
       expect(result.status).toBe('READY');
     });
 
@@ -285,11 +414,16 @@ describe('UploadsService', () => {
       prisma.upload.findUnique.mockResolvedValue(pending());
       await service.abortMultipart(student, 'mp1');
       expect(storage.abortMultipart).toHaveBeenCalledWith(expect.any(String), 's3-id');
-      expect(prisma.upload.delete).toHaveBeenCalledWith({ where: { id: 'mp1' } });
+      expect(prisma.upload.delete).toHaveBeenCalledWith({
+        where: { id: 'mp1' },
+      });
     });
 
     it('accepts only videos for submissions', async () => {
-      prisma.upload.findUnique.mockResolvedValue({ ...makeUpload({ mime_type: 'image/png' }), ...owners(false) });
+      prisma.upload.findUnique.mockResolvedValue({
+        ...makeUpload({ mime_type: 'image/png' }),
+        ...owners(false),
+      });
       await expect(service.getAttachable('up1', 'submission')).rejects.toThrow(UnsupportedMediaTypeException);
     });
   });

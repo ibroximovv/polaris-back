@@ -11,6 +11,8 @@ import { orderedLessonSelect, toLessonOutline, toOrderedLesson } from '../progre
 import type { CreateCourseDto } from './dto/create-course.dto';
 import type { UpdateCourseDto } from './dto/update-course.dto';
 import { isStaff } from '../auth/roles';
+import { moduleFileOrder } from '../course-modules/course-modules.service';
+import { UploadsService } from '../uploads/uploads.service';
 
 export type { CourseRecord };
 
@@ -22,6 +24,7 @@ export function toCourseResponse(record: CourseRecord): Course {
     subtitle: record.subtitle,
     description: record.description,
     cover_url: record.cover_url,
+    price: Number(record.price),
     learning_outcomes: record.learning_outcomes ?? [],
     test_weight: record.test_weight,
     certificate_min_score: record.certificate_min_score,
@@ -31,10 +34,16 @@ export function toCourseResponse(record: CourseRecord): Course {
   };
 }
 
-function createCourseRepository(prisma: PrismaService): CrudRepository<CourseRecord, CreateCourseDto, UpdateCourseDto, string> {
+function createCourseRepository(
+  prisma: PrismaService,
+): CrudRepository<CourseRecord, CreateCourseDto, UpdateCourseDto, string> {
   return {
     findMany: ({ skip, take, sortBy, sortOrder }) =>
-      prisma.course.findMany({ skip, take, orderBy: { [sortBy ?? 'created_at']: sortOrder } }),
+      prisma.course.findMany({
+        skip,
+        take,
+        orderBy: { [sortBy ?? 'created_at']: sortOrder },
+      }),
     count: () => prisma.course.count(),
     findById: (id) => prisma.course.findUnique({ where: { id } }),
     create: (data) => prisma.course.create({ data }),
@@ -50,9 +59,12 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 @Injectable()
 export class CoursesService extends BaseService<CourseRecord, CreateCourseDto, UpdateCourseDto, Course, string> {
   protected readonly entityName = 'Course';
-  protected readonly sortableFields = ['created_at', 'title'];
+  protected readonly sortableFields = ['created_at', 'title', 'price'];
 
-  constructor(private readonly prisma: PrismaService) {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly uploads: UploadsService,
+  ) {
     super(createCourseRepository(prisma));
   }
 
@@ -85,7 +97,10 @@ export class CoursesService extends BaseService<CourseRecord, CreateCourseDto, U
       }),
       this.prisma.course.count({ where }),
     ]);
-    return { data: items.map(toCourseResponse), meta: buildPaginationMeta(page, limit, total) };
+    return {
+      data: items.map(toCourseResponse),
+      meta: buildPaginationMeta(page, limit, total),
+    };
   }
 
   /** Course with its modules and lessons in learning order. Unpublished courses are hidden from students. */
@@ -101,6 +116,8 @@ export class CoursesService extends BaseService<CourseRecord, CreateCourseDto, U
               select: orderedLessonSelect,
             },
             test: { include: { _count: { select: { questions: true } } } },
+            image: true,
+            files: { orderBy: moduleFileOrder, include: { upload: true } },
           },
         },
       },
@@ -108,17 +125,21 @@ export class CoursesService extends BaseService<CourseRecord, CreateCourseDto, U
     if (!course || (!course.is_published && !isStaff(user.role))) throw this.notFound(id);
     return {
       ...toCourseResponse(course),
-      modules: course.modules.map((module) => ({
-        id: module.id,
-        course_id: module.course_id,
-        title: module.title,
-        description: module.description,
-        position: module.position,
-        created_at: module.created_at.toISOString(),
-        updated_at: module.updated_at.toISOString(),
-        lessons: module.lessons.map((lesson) => toLessonOutline(toOrderedLesson(lesson))),
-        test: module.test ? toTestSummary(module.test) : null,
-      })),
+      modules: await Promise.all(
+        course.modules.map(async (module) => ({
+          id: module.id,
+          course_id: module.course_id,
+          title: module.title,
+          description: module.description,
+          image: module.image ? await this.uploads.toMediaFile(module.image) : null,
+          files: await Promise.all(module.files.map((file) => this.uploads.toMediaFile(file.upload))),
+          position: module.position,
+          created_at: module.created_at.toISOString(),
+          updated_at: module.updated_at.toISOString(),
+          lessons: module.lessons.map((lesson) => toLessonOutline(toOrderedLesson(lesson))),
+          test: module.test ? toTestSummary(module.test) : null,
+        })),
+      ),
     };
   }
 
@@ -136,26 +157,33 @@ export class CoursesService extends BaseService<CourseRecord, CreateCourseDto, U
         modules: {
           orderBy: [{ position: 'asc' }, { created_at: 'asc' }],
           include: {
-            lessons: { orderBy: [{ position: 'asc' }, { created_at: 'asc' }], select: orderedLessonSelect },
+            lessons: {
+              orderBy: [{ position: 'asc' }, { created_at: 'asc' }],
+              select: orderedLessonSelect,
+            },
             test: { select: { id: true } },
+            image: true,
           },
         },
       },
     });
     if (!course) throw new NotFoundException(`Course "${idOrSlug}" not found`);
 
-    const modules = course.modules.map((module) => {
-      const lessons = module.lessons.map((lesson) => toLessonOutline(toOrderedLesson(lesson)));
-      return {
-        id: module.id,
-        title: module.title,
-        description: module.description,
-        position: module.position,
-        lessons_count: lessons.length,
-        lessons,
-        has_test: module.test !== null,
-      };
-    });
+    const modules = await Promise.all(
+      course.modules.map(async (module) => {
+        const lessons = module.lessons.map((lesson) => toLessonOutline(toOrderedLesson(lesson)));
+        return {
+          id: module.id,
+          title: module.title,
+          description: module.description,
+          image: module.image ? await this.uploads.toMediaFile(module.image) : null,
+          position: module.position,
+          lessons_count: lessons.length,
+          lessons,
+          has_test: module.test !== null,
+        };
+      }),
+    );
     return {
       ...toCourseResponse(course),
       modules_count: modules.length,

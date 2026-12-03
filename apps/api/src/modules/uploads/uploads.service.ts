@@ -9,7 +9,14 @@ import {
   ServiceUnavailableException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
-import type { MultipartUpload, PresignedUpload, Upload, UploadedPart, UploadPartUrl } from '@nestjs-template/types';
+import type {
+  MediaFile,
+  MultipartUpload,
+  PresignedUpload,
+  Upload,
+  UploadedPart,
+  UploadPartUrl,
+} from '@nestjs-template/types';
 import { envs } from '../../config/envs';
 import { PrismaService } from '../../prisma/prisma.service';
 import { type SignedUrl, StorageService } from '../../storage/storage.service';
@@ -33,20 +40,36 @@ const withOwners = {
   lesson_video: { select: { id: true } },
   lesson_material: { select: { id: true } },
   submission: { select: { id: true } },
+  course_module_image: { select: { id: true } },
+  course_module_file: { select: { id: true } },
 } as const;
 type UploadWithOwners = UploadRecord & {
   lesson_video: { id: string } | null;
   lesson_material: { id: string } | null;
   submission: { id: string } | null;
+  course_module_image: { id: string } | null;
+  course_module_file: { id: string } | null;
 };
 
 const isAttached = (upload: UploadWithOwners): boolean =>
-  upload.lesson_video !== null || upload.lesson_material !== null || upload.submission !== null;
+  upload.lesson_video !== null ||
+  upload.lesson_material !== null ||
+  upload.submission !== null ||
+  upload.course_module_image !== null ||
+  upload.course_module_file !== null;
 
 /** Staff upload course media; students only their assignment videos (smaller limit). */
-function uploadLimits(user: AuthUser): { allowed: string[]; maxBytes: number; maxMb: number } {
+function uploadLimits(user: AuthUser): {
+  allowed: string[];
+  maxBytes: number;
+  maxMb: number;
+} {
   if (isStaff(user.role)) {
-    return { allowed: envs.MEDIA_ALLOWED_MIME_TYPES, maxBytes: maxUploadBytes(), maxMb: envs.MEDIA_MAX_FILE_SIZE_MB };
+    return {
+      allowed: envs.MEDIA_ALLOWED_MIME_TYPES,
+      maxBytes: maxUploadBytes(),
+      maxMb: envs.MEDIA_MAX_FILE_SIZE_MB,
+    };
   }
   const maxMb = envs.SUBMISSION_MAX_FILE_SIZE_MB;
   return { allowed: ['video/*'], maxBytes: maxMb * 1024 * 1024, maxMb };
@@ -150,7 +173,11 @@ export class UploadsService {
     if (!stored) throw new BadRequestException(`The file of upload #${id} has not been uploaded yet`);
     const updated = await this.prisma.upload.update({
       where: { id },
-      data: { status: 'READY', size: BigInt(stored.size), mime_type: stored.mime_type ?? upload.mime_type },
+      data: {
+        status: 'READY',
+        size: BigInt(stored.size),
+        mime_type: stored.mime_type ?? upload.mime_type,
+      },
     });
     return this.toResponse(updated, false);
   }
@@ -174,7 +201,10 @@ export class UploadsService {
    * the target (a lesson video takes only videos, a material anything but videos).
    */
   async getAttachable(id: string, target: UploadTarget): Promise<UploadRecord> {
-    const upload = await this.prisma.upload.findUnique({ where: { id }, include: withOwners });
+    const upload = await this.prisma.upload.findUnique({
+      where: { id },
+      include: withOwners,
+    });
     if (!upload) throw new BadRequestException(`Upload #${id} not found`);
     if (upload.status !== 'READY') throw new BadRequestException(`Upload #${id} is not completed yet`);
     if (isAttached(upload)) throw new ConflictException(`Upload #${id} is already attached`);
@@ -184,8 +214,11 @@ export class UploadsService {
     if (target === 'submission' && !isVideoMime(upload.mime_type)) {
       throw new UnsupportedMediaTypeException(`Upload #${id} is not a video (${upload.mime_type})`);
     }
+    if (target === 'image' && !isImageMime(upload.mime_type)) {
+      throw new UnsupportedMediaTypeException(`Upload #${id} is not an image (${upload.mime_type})`);
+    }
     if (target === 'material' && isVideoMime(upload.mime_type)) {
-      throw new UnsupportedMediaTypeException('A lesson has one video; attach it with PUT /lessons/:id/video');
+      throw new UnsupportedMediaTypeException(`Upload #${id} is a video; send it as the lesson video`);
     }
     return upload;
   }
@@ -193,7 +226,10 @@ export class UploadsService {
   /** Deletes upload rows and their files. Call after the owners (video/material rows) are gone. */
   async deleteUploads(ids: string[]): Promise<void> {
     if (ids.length === 0) return;
-    const uploads = await this.prisma.upload.findMany({ where: { id: { in: ids } }, select: { object_key: true } });
+    const uploads = await this.prisma.upload.findMany({
+      where: { id: { in: ids } },
+      select: { object_key: true },
+    });
     await this.prisma.upload.deleteMany({ where: { id: { in: ids } } });
     await this.storage.remove(uploads.map((upload) => upload.object_key));
   }
@@ -209,7 +245,8 @@ export class UploadsService {
     if (dto.size > limits.maxBytes) throw new PayloadTooLargeException(`File is larger than ${limits.maxMb} MB`);
     const partSize = envs.UPLOAD_PART_SIZE_MB * 1024 * 1024;
     const partCount = Math.max(1, Math.ceil(dto.size / partSize));
-    if (partCount > 10_000) throw new PayloadTooLargeException('File needs more than 10000 parts; raise UPLOAD_PART_SIZE_MB');
+    if (partCount > 10_000)
+      throw new PayloadTooLargeException('File needs more than 10000 parts; raise UPLOAD_PART_SIZE_MB');
 
     const key = this.storage.buildKey(uploadPrefix(), dto.file_name);
     let multipartId: string;
@@ -230,7 +267,11 @@ export class UploadsService {
         uploaded_by: user.id,
       },
     });
-    return { upload: await this.toResponse(record, false), part_size: partSize, part_count: partCount };
+    return {
+      upload: await this.toResponse(record, false),
+      part_size: partSize,
+      part_count: partCount,
+    };
   }
 
   /** Step 2: signed PUT links for the given parts (ask again for fresh links when resuming). */
@@ -250,7 +291,11 @@ export class UploadsService {
   async listParts(user: AuthUser, id: string): Promise<UploadedPart[]> {
     const upload = await this.findMultipartOrFail(user, id);
     const parts = await this.storage.listParts(upload.object_key, upload.multipart_id);
-    return parts.map((part) => ({ part_number: part.part, etag: part.etag, size: part.size }));
+    return parts.map((part) => ({
+      part_number: part.part,
+      etag: part.etag,
+      size: part.size,
+    }));
   }
 
   /** Step 3: joins the parts into the file and makes the upload READY. */
@@ -261,7 +306,10 @@ export class UploadsService {
       await this.storage.completeMultipart(
         upload.object_key,
         upload.multipart_id,
-        sorted.map((part) => ({ part: part.part_number, etag: part.etag.replace(/"/g, '') })),
+        sorted.map((part) => ({
+          part: part.part_number,
+          etag: part.etag.replace(/"/g, ''),
+        })),
       );
     } catch (error) {
       throw new BadRequestException(
@@ -311,12 +359,28 @@ export class UploadsService {
     return this.storage.getDownloadUrl(upload.object_key, inline ? {} : { attachmentName: upload.file_name });
   }
 
+  /** An attached upload with a fresh signed link, for responses of the owning module. */
+  async toMediaFile(upload: UploadRecord): Promise<MediaFile> {
+    const link = await this.signedUrl(upload);
+    return {
+      upload_id: upload.id,
+      file_name: upload.file_name,
+      mime_type: upload.mime_type,
+      size: Number(upload.size),
+      url: link.url,
+      url_expires_at: link.expires_at.toISOString(),
+    };
+  }
+
   private async toResponse(record: UploadRecord, attached: boolean): Promise<Upload> {
     return toUploadResponse(record, attached, record.status === 'READY' ? await this.signedUrl(record) : null);
   }
 
   private async findOrFail(id: string): Promise<UploadWithOwners> {
-    const upload = await this.prisma.upload.findUnique({ where: { id }, include: withOwners });
+    const upload = await this.prisma.upload.findUnique({
+      where: { id },
+      include: withOwners,
+    });
     if (!upload) throw new NotFoundException(`Upload #${id} not found`);
     return upload;
   }

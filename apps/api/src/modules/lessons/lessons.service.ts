@@ -27,14 +27,28 @@ export function toLessonResponse(record: LessonRecord): Lesson {
   };
 }
 
-function createLessonRepository(prisma: PrismaService): CrudRepository<LessonRecord, CreateLessonDto, UpdateLessonDto, string> {
+/** Only the plain fields go through the generic repository; media is applied by LessonMediaService. */
+function createLessonRepository(
+  prisma: PrismaService,
+): CrudRepository<LessonRecord, CreateLessonDto, UpdateLessonDto, string> {
   return {
     findMany: ({ skip, take, sortBy, sortOrder }) =>
-      prisma.lesson.findMany({ skip, take, orderBy: { [sortBy ?? 'created_at']: sortOrder } }),
+      prisma.lesson.findMany({
+        skip,
+        take,
+        orderBy: { [sortBy ?? 'created_at']: sortOrder },
+      }),
     count: () => prisma.lesson.count(),
     findById: (id) => prisma.lesson.findUnique({ where: { id } }),
-    create: (data) => prisma.lesson.create({ data }),
-    update: (id, data) => prisma.lesson.update({ where: { id }, data }),
+    create: ({ module_id, title, description, content, position }) =>
+      prisma.lesson.create({
+        data: { module_id, title, description, content, position },
+      }),
+    update: (id, { title, description, content, position }) =>
+      prisma.lesson.update({
+        where: { id },
+        data: { title, description, content, position },
+      }),
     delete: async (id) => {
       await prisma.lesson.delete({ where: { id } });
     },
@@ -59,9 +73,31 @@ export class LessonsService extends BaseService<LessonRecord, CreateLessonDto, U
     return toLessonResponse(record);
   }
 
+  /** Creates the lesson with its video, images and files (uploads are checked before anything is written). */
+  async create(dto: CreateLessonDto): Promise<LessonDetail> {
+    await this.mediaService.checkMedia(null, dto);
+    const lesson = await super.create(dto);
+    await this.mediaService.applyMedia(lesson.id, dto);
+    return this.getDetail(lesson.id);
+  }
+
+  /** Updates fields and media; see `LessonMediaInput` for how video/images/files are replaced. */
+  async update(id: string, dto: UpdateLessonDto): Promise<LessonDetail> {
+    await this.findEntityOrFail(id);
+    await this.mediaService.checkMedia(id, dto);
+    await super.update(id, dto);
+    await this.mediaService.applyMedia(id, dto);
+    return this.getDetail(id);
+  }
+
   /** Lesson page: video, guide, ordered materials and test summary. Locked lessons return 403 to students. */
   async findDetail(user: AuthUser, id: string): Promise<LessonDetail> {
     await this.progressService.assertLessonOpen(user, id);
+    return this.getDetail(id);
+  }
+
+  /** The full lesson without the lock check (admin responses). */
+  async getDetail(id: string): Promise<LessonDetail> {
     const lesson = await this.prisma.lesson.findUnique({
       where: { id },
       include: {

@@ -6,6 +6,7 @@ import {
   IsBoolean,
   IsInt,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
   IsUrl,
@@ -25,15 +26,26 @@ export class CreateCourseDto {
   @MaxLength(200)
   title!: string;
 
-  @ApiPropertyOptional({ type: String, nullable: true, example: 'gid-tayyorlash', description: 'Unique URL name' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'gid-tayyorlash',
+    description: 'Unique URL name',
+  })
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() || null : value))
   @IsOptional()
   @IsString()
   @MaxLength(100)
-  @Matches(SLUG_REGEX, { message: 'slug may contain lowercase latin letters, digits and dashes only' })
+  @Matches(SLUG_REGEX, {
+    message: 'slug may contain lowercase latin letters, digits and dashes only',
+  })
   slug?: string | null;
 
-  @ApiPropertyOptional({ type: String, nullable: true, example: 'Professional gid bo\'ling: 8 modul, amaliy vazifalar' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: "Professional gid bo'ling: 8 modul, amaliy vazifalar",
+  })
   @IsOptional()
   @IsString()
   @MaxLength(300)
@@ -45,7 +57,10 @@ export class CreateCourseDto {
   @MaxLength(5000)
   description?: string | null;
 
-  @ApiPropertyOptional({ type: [String], description: '"What you will learn" bullet points, in display order' })
+  @ApiPropertyOptional({
+    type: [String],
+    description: '"What you will learn" bullet points, in display order',
+  })
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(30)
@@ -54,19 +69,45 @@ export class CreateCourseDto {
   @MaxLength(500, { each: true })
   learning_outcomes?: string[];
 
-  @ApiPropertyOptional({ type: String, nullable: true, example: 'https://cdn.example.com/cover.jpg' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'https://cdn.example.com/cover.jpg',
+  })
   @IsOptional()
   @IsUrl()
   cover_url?: string | null;
 
-  @ApiPropertyOptional({ default: 70, minimum: 0, maximum: 100, description: 'Share of tests in the final score, percent' })
+  @ApiPropertyOptional({
+    default: 0,
+    minimum: 0,
+    example: 1500000,
+    description: "Price in UZS (so'm), up to 2 decimals; 0 = free",
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false })
+  @Min(0)
+  @Max(9_999_999_999.99)
+  price?: number;
+
+  @ApiPropertyOptional({
+    default: 70,
+    minimum: 0,
+    maximum: 100,
+    description: 'Share of tests in the final score, percent',
+  })
   @IsOptional()
   @IsInt()
   @Min(0)
   @Max(100)
   test_weight?: number;
 
-  @ApiPropertyOptional({ default: 60, minimum: 0, maximum: 100, description: 'Final score needed for a certificate' })
+  @ApiPropertyOptional({
+    default: 60,
+    minimum: 0,
+    maximum: 100,
+    description: 'Final score needed for a certificate',
+  })
   @IsOptional()
   @IsInt()
   @Min(0)

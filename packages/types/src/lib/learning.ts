@@ -9,6 +9,8 @@ export interface Course {
   subtitle: string | null;
   description: string | null;
   cover_url: string | null;
+  /** Price in UZS (so'm); 0 = free. */
+  price: number;
   /** "What you will learn" bullet points, in display order. */
   learning_outcomes: string[];
   /** Share of tests in the final score, percent (assignments get the rest). */
@@ -20,11 +22,26 @@ export interface Course {
   updated_at: string;
 }
 
+/** An attached upload with a signed link (the bucket is private). */
+export interface MediaFile {
+  upload_id: string;
+  file_name: string;
+  mime_type: string;
+  /** Bytes. */
+  size: number;
+  url: string;
+  url_expires_at: string;
+}
+
 export interface CourseModule {
   id: string;
   course_id: string;
   title: string;
   description: string | null;
+  /** Cover image; null only for modules created before images were required. */
+  image: MediaFile | null;
+  /** Attached files in display order. */
+  files: MediaFile[];
   position: number;
   created_at: string;
   updated_at: string;
@@ -137,6 +154,7 @@ export interface PublicCourseModule {
   id: string;
   title: string;
   description: string | null;
+  image: MediaFile | null;
   position: number;
   lessons_count: number;
   /** Lesson titles in learning order; content stays behind sign-in. */

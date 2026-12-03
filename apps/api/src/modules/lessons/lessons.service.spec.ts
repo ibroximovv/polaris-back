@@ -1,4 +1,4 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { AuthUser } from '../auth/auth.types';
@@ -35,6 +35,8 @@ describe('LessonsService', () => {
     deleteUploads: jest.fn(),
     hlsPrefixOfLesson: jest.fn(),
     removeHlsFiles: jest.fn(),
+    checkMedia: jest.fn(),
+    applyMedia: jest.fn(),
   };
   const hls = { playlist: jest.fn() };
   let service: LessonsService;
@@ -124,9 +126,50 @@ describe('LessonsService', () => {
     });
   });
 
-  it('creates a lesson', async () => {
-    prisma.lesson.create.mockResolvedValue(record);
-    await expect(service.create({ module_id: 'm1', title: 'Lesson 1' })).resolves.toMatchObject({ id: 'l1' });
+  describe('create / update', () => {
+    const withMedia = { ...record, video: null, materials: [], test: null };
+    const body = { video: { upload_id: 'v1' }, image_upload_ids: ['i1'], file_upload_ids: ['f1'] };
+
+    beforeEach(() => {
+      media.toMaterials.mockResolvedValue([]);
+    });
+
+    it('checks the media, creates the lesson with plain fields, applies the media and returns the detail', async () => {
+      prisma.lesson.create.mockResolvedValue(record);
+      prisma.lesson.findUnique.mockResolvedValue(withMedia);
+      const dto = { module_id: 'm1', title: 'Lesson 1', ...body };
+      await expect(service.create(dto)).resolves.toMatchObject({ id: 'l1', video: null, materials: [] });
+      expect(media.checkMedia).toHaveBeenCalledWith(null, dto);
+      expect(prisma.lesson.create.mock.calls[0][0].data).not.toHaveProperty('video');
+      expect(media.applyMedia).toHaveBeenCalledWith('l1', dto);
+    });
+
+    it('writes nothing when the media check fails', async () => {
+      media.checkMedia.mockRejectedValue(new ConflictException());
+      await expect(service.create({ module_id: 'm1', title: 'L', ...body })).rejects.toThrow(ConflictException);
+      expect(prisma.lesson.create).not.toHaveBeenCalled();
+    });
+
+    it('updates fields and media', async () => {
+      prisma.lesson.findUnique.mockResolvedValue(withMedia);
+      prisma.lesson.update.mockResolvedValue(record);
+      const dto = { title: 'New', video: null };
+      await service.update('l1', dto);
+      expect(media.checkMedia).toHaveBeenCalledWith('l1', dto);
+      expect(prisma.lesson.update.mock.calls[0][0].data).toEqual({
+        title: 'New',
+        description: undefined,
+        content: undefined,
+        position: undefined,
+      });
+      expect(media.applyMedia).toHaveBeenCalledWith('l1', dto);
+    });
+
+    it('404s on update of an unknown lesson', async () => {
+      prisma.lesson.findUnique.mockResolvedValue(null);
+      await expect(service.update('nope', { title: 'X' })).rejects.toThrow(NotFoundException);
+      expect(media.checkMedia).not.toHaveBeenCalled();
+    });
   });
 
   describe('remove', () => {

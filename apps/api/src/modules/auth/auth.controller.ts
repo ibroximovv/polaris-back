@@ -13,7 +13,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import type { AuthResponse, AuthTokens, OtpSentResponse, User } from '@nestjs-template/types';
+import type { AuthResponse, AuthTokens, OtpSentResponse } from '@nestjs-template/types';
 import { AuthThrottle } from '../../security/rate-limit';
 import { BEARER_AUTH } from '../../swagger/swagger.setup';
 import { AuthService } from './auth.service';
@@ -23,9 +23,8 @@ import { Public } from './decorators/public.decorator';
 import { AuthResponseDto, AuthTokensDto } from './dto/auth-response.dto';
 import { LoginDto } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
-import { OtpSentDto, PhoneDto, ResetPasswordDto, VerifyPhoneDto } from './dto/otp.dto';
+import { OtpSentDto, PhoneDto, ResetPasswordDto } from './dto/otp.dto';
 import { RegisterDto } from './dto/register.dto';
-import { UserDto } from '../users/dto/user.dto';
 
 @ApiTags('auth')
 @AuthThrottle()
@@ -93,27 +92,5 @@ export class AuthController {
   @ApiBadRequestResponse({ description: 'Invalid or expired code' })
   resetPassword(@Body() dto: ResetPasswordDto): Promise<void> {
     return this.authService.resetPassword(dto);
-  }
-
-  @Post('phone/send-code')
-  @HttpCode(HttpStatus.OK)
-  @ApiBearerAuth(BEARER_AUTH)
-  @ApiOperation({ summary: "Send an SMS code to confirm the signed-in user's phone" })
-  @ApiOkResponse({ type: OtpSentDto })
-  @ApiConflictResponse({ description: 'Phone is already verified' })
-  @ApiTooManyRequestsResponse()
-  @ApiServiceUnavailableResponse()
-  sendPhoneCode(@CurrentUser() user: AuthUser): Promise<OtpSentResponse> {
-    return this.authService.sendPhoneCode(user.id);
-  }
-
-  @Post('phone/verify')
-  @HttpCode(HttpStatus.OK)
-  @ApiBearerAuth(BEARER_AUTH)
-  @ApiOperation({ summary: "Confirm the signed-in user's phone with the SMS code" })
-  @ApiOkResponse({ type: UserDto })
-  @ApiBadRequestResponse({ description: 'Invalid or expired code' })
-  verifyPhone(@CurrentUser() user: AuthUser, @Body() dto: VerifyPhoneDto): Promise<User> {
-    return this.authService.verifyPhone(user.id, dto.code);
   }
 }

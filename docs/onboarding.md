@@ -20,8 +20,6 @@ Narx va bo'lib to'lash shartlari bu yerda yo'q, ular 02 To'lov blokida qilinadi.
 | `GET /courses/public/:idOrSlug` | hamma | kurs sahifasi: tavsif, "nimani o'rganadi", modullar, dars nomlari, `modules_count`, `lessons_count`, `total_video_seconds` |
 | `POST /auth/password/forgot { phone }` | hamma | tiklash kodi SMS'da. Ro'yxatda yo'q raqamga ham bir xil javob qaytadi (SMS ketmaydi) |
 | `POST /auth/password/reset { phone, code, new_password }` | hamma | yangi parol, barcha sessiyalar (refresh token) bekor bo'ladi, `204` |
-| `POST /auth/phone/send-code` | tizimga kirgan | telefonni tasdiqlash kodi |
-| `POST /auth/phone/verify { code }` | tizimga kirgan | `phone_verified_at` o'rnatiladi, `User` qaytadi |
 | `GET /faqs` | hamma | e'lon qilingan savollar, tartib bo'yicha |
 | `GET /faqs/all`, `POST /faqs`, `PATCH`/`DELETE /faqs/:id`, `PUT /faqs/order { faq_ids }` | admin | FAQ boshqaruvi |
 | `GET /pages` | hamma | e'lon qilingan sahifalar (kontentsiz, menyu va sitemap uchun) |

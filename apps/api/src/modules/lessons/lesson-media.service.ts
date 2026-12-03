@@ -4,15 +4,8 @@ import { envs } from '../../config/envs';
 import { PrismaService } from '../../prisma/prisma.service';
 import { UploadsService } from '../uploads/uploads.service';
 import { LessonHlsService } from './lesson-hls.service';
-import { isImageMime, type UploadRecord } from '../uploads/uploads.utils';
-import type {
-  AddMaterialsDto,
-  AttachMaterialDto,
-  ReorderMaterialsDto,
-  SetVideoDto,
-  UpdateMaterialDto,
-  VideoFieldsDto,
-} from './dto/lesson-media.dto';
+import type { UploadRecord } from '../uploads/uploads.utils';
+import type { ReorderMaterialsDto, SetVideoDto, UpdateMaterialDto } from './dto/lesson-media.dto';
 import {
   type MaterialWithUpload,
   toMaterialResponse,
@@ -28,6 +21,16 @@ function assertOneSource(dto: { upload_id?: string; url?: string }, label: strin
   if (Boolean(dto.upload_id) === Boolean(dto.url)) {
     throw new BadRequestException(`${label}: send exactly one of upload_id (a file from POST /uploads) or url`);
   }
+}
+
+/** Media fields of a lesson create/update body. */
+export interface LessonMediaInput {
+  /** Object: set or replace the video. null: remove it. Absent: keep it. */
+  video?: SetVideoDto | null;
+  /** Full new list of image uploads, in order. Absent: keep the current images. */
+  image_upload_ids?: string[];
+  /** Full new list of file uploads, in order. Absent: keep the current files. */
+  file_upload_ids?: string[];
 }
 
 const isUniqueViolation = (error: unknown): boolean => (error as { code?: unknown } | null)?.code === 'P2002';
@@ -51,7 +54,9 @@ export class LessonMediaService {
   async setVideo(lessonId: string, dto: SetVideoDto): Promise<LessonVideo> {
     await this.assertLessonExists(lessonId);
     assertOneSource(dto, 'video');
-    const previous = await this.prisma.lessonVideo.findUnique({ where: { lesson_id: lessonId } });
+    const previous = await this.prisma.lessonVideo.findUnique({
+      where: { lesson_id: lessonId },
+    });
     let upload: UploadRecord | null = null;
     if (dto.upload_id && dto.upload_id !== previous?.upload_id) {
       upload = await this.uploads.getAttachable(dto.upload_id, 'video');
@@ -74,7 +79,8 @@ export class LessonMediaService {
         include: withUpload,
       });
     } catch (error) {
-      if (isUniqueViolation(error)) throw new ConflictException(`Upload #${upload?.id ?? dto.upload_id} is already attached`);
+      if (isUniqueViolation(error))
+        throw new ConflictException(`Upload #${upload?.id ?? dto.upload_id} is already attached`);
       throw error;
     }
     if (previous?.upload_id && previous.upload_id !== saved.upload_id) {
@@ -88,16 +94,6 @@ export class LessonMediaService {
       }
     }
     return this.toVideo(saved);
-  }
-
-  async updateVideo(lessonId: string, dto: VideoFieldsDto): Promise<LessonVideo> {
-    await this.findVideoOrFail(lessonId);
-    const updated = await this.prisma.lessonVideo.update({
-      where: { lesson_id: lessonId },
-      data: dto,
-      include: withUpload,
-    });
-    return this.toVideo(updated);
   }
 
   async removeVideo(lessonId: string): Promise<void> {
@@ -118,51 +114,120 @@ export class LessonMediaService {
     return this.toMaterials(records);
   }
 
-  /** Attaches uploads and/or links, appended at the end in the given order. */
-  async addMaterials(lessonId: string, dto: AddMaterialsDto): Promise<LessonMaterial[]> {
-    await this.assertLessonExists(lessonId);
-    dto.items.forEach((item, index) => assertOneSource(item, `items[${index}]`));
-    const uploadIds = dto.items.flatMap((item) => (item.upload_id ? [item.upload_id] : []));
-    if (new Set(uploadIds).size !== uploadIds.length) throw new BadRequestException('An upload is listed more than once');
+  // --- Lesson create/update body ----------------------------------------------
 
-    const uploads = new Map<string, UploadRecord>();
-    for (const id of uploadIds) uploads.set(id, await this.uploads.getAttachable(id, 'material'));
+  /**
+   * Checks the media of a create/update body before anything is written: one video source,
+   * no upload listed twice, and every newly attached upload is free and of the right type.
+   * `lessonId` is null on create.
+   */
+  async checkMedia(lessonId: string | null, input: LessonMediaInput): Promise<void> {
+    if (input.video) assertOneSource(input.video, 'video');
+    const images = input.image_upload_ids ?? [];
+    const files = input.file_upload_ids ?? [];
+    const videoUpload = input.video?.upload_id;
+    const all = [...images, ...files, ...(videoUpload ? [videoUpload] : [])];
+    if (new Set(all).size !== all.length) throw new BadRequestException('An upload is listed more than once');
 
-    const start = await this.nextMaterialPosition(lessonId);
+    const current = lessonId ? await this.currentUploads(lessonId) : { video: null, materials: new Set<string>() };
+    if (videoUpload && videoUpload !== current.video) await this.uploads.getAttachable(videoUpload, 'video');
+    for (const id of images) if (!current.materials.has(id)) await this.uploads.getAttachable(id, 'image');
+    for (const id of files) if (!current.materials.has(id)) await this.uploads.getAttachable(id, 'material');
+  }
+
+  /** Applies the media of a create/update body (after `checkMedia`). */
+  async applyMedia(lessonId: string, input: LessonMediaInput): Promise<void> {
+    if (input.video) {
+      await this.setVideo(lessonId, input.video);
+    } else if (input.video === null) {
+      const video = await this.prisma.lessonVideo.findUnique({
+        where: { lesson_id: lessonId },
+        select: { id: true },
+      });
+      if (video) await this.removeVideo(lessonId);
+    }
+    await this.syncMaterials(lessonId, input.image_upload_ids, input.file_upload_ids);
+  }
+
+  /**
+   * Makes the uploaded materials match the given lists (a missing list keeps that type as it is).
+   * Dropped uploads are deleted. Display order: images, then files, then external links.
+   */
+  async syncMaterials(lessonId: string, imageIds?: string[], fileIds?: string[]): Promise<void> {
+    if (!imageIds && !fileIds) return;
+    const existing = await this.prisma.lessonMaterial.findMany({
+      where: { lesson_id: lessonId },
+      orderBy: materialOrder,
+    });
+    const uploaded = existing.filter((item) => item.upload_id !== null);
+    const currentOf = (type: MaterialType): string[] =>
+      uploaded.flatMap((item) => (item.type === type && item.upload_id ? [item.upload_id] : []));
+    const next: [MaterialType, string[]][] = [
+      ['IMAGE', imageIds ?? currentOf('IMAGE')],
+      ['FILE', fileIds ?? currentOf('FILE')],
+    ];
+    const keep = new Set(next.flatMap(([, ids]) => ids));
+    const removed = uploaded.filter((item) => item.upload_id && !keep.has(item.upload_id));
+    const attached = new Set(uploaded.flatMap((item) => (item.upload_id ? [item.upload_id] : [])));
+    const links = existing.filter((item) => item.upload_id === null);
+
     try {
-      const records = await this.prisma.$transaction(
-        dto.items.map((item, index) =>
-          this.prisma.lessonMaterial.create({
-            data: {
-              lesson_id: lessonId,
-              upload_id: item.upload_id ?? null,
-              external_url: item.url ?? null,
-              type: item.type ?? materialType(item, uploads),
-              title: item.title ?? null,
-              position: start + index,
-            },
-            include: withUpload,
-          }),
-        ),
-      );
-      return this.toMaterials(records);
+      await this.prisma.$transaction(async (tx) => {
+        if (removed.length > 0)
+          await tx.lessonMaterial.deleteMany({
+            where: { id: { in: removed.map((item) => item.id) } },
+          });
+        let position = 0;
+        for (const [type, ids] of next) {
+          for (const upload_id of ids) {
+            if (attached.has(upload_id)) {
+              await tx.lessonMaterial.update({
+                where: { upload_id },
+                data: { type, position: position++ },
+              });
+            } else {
+              await tx.lessonMaterial.create({
+                data: {
+                  lesson_id: lessonId,
+                  upload_id,
+                  type,
+                  position: position++,
+                },
+              });
+            }
+          }
+        }
+        for (const link of links)
+          await tx.lessonMaterial.update({
+            where: { id: link.id },
+            data: { position: position++ },
+          });
+      });
     } catch (error) {
       if (isUniqueViolation(error)) throw new ConflictException('An upload is already attached');
       throw error;
     }
+    await this.uploads.deleteUploads(removed.flatMap((item) => (item.upload_id ? [item.upload_id] : [])));
   }
 
   async updateMaterial(materialId: string, dto: UpdateMaterialDto): Promise<LessonMaterial> {
     await this.findMaterialOrFail(materialId);
     return this.toMaterial(
-      await this.prisma.lessonMaterial.update({ where: { id: materialId }, data: dto, include: withUpload }),
+      await this.prisma.lessonMaterial.update({
+        where: { id: materialId },
+        data: dto,
+        include: withUpload,
+      }),
     );
   }
 
   /** Sets the display order. `material_ids` must list every material of the lesson exactly once. */
   async reorderMaterials(lessonId: string, dto: ReorderMaterialsDto): Promise<LessonMaterial[]> {
     await this.assertLessonExists(lessonId);
-    const existing = await this.prisma.lessonMaterial.findMany({ where: { lesson_id: lessonId }, select: { id: true } });
+    const existing = await this.prisma.lessonMaterial.findMany({
+      where: { lesson_id: lessonId },
+      select: { id: true },
+    });
     const ids = new Set(existing.map((item) => item.id));
     const unknown = dto.material_ids.find((id) => !ids.has(id));
     if (unknown) throw new BadRequestException(`Material #${unknown} does not belong to lesson #${lessonId}`);
@@ -170,7 +235,12 @@ export class LessonMediaService {
       throw new BadRequestException(`material_ids must list all ${ids.size} materials of the lesson`);
     }
     await this.prisma.$transaction(
-      dto.material_ids.map((id, position) => this.prisma.lessonMaterial.update({ where: { id }, data: { position } })),
+      dto.material_ids.map((id, position) =>
+        this.prisma.lessonMaterial.update({
+          where: { id },
+          data: { position },
+        }),
+      ),
     );
     return this.listMaterials(lessonId);
   }
@@ -186,7 +256,10 @@ export class LessonMediaService {
   /** Upload ids of a lesson's video and materials, read before the lesson is deleted. */
   async uploadIdsOfLesson(lessonId: string): Promise<string[]> {
     const [video, materials] = await Promise.all([
-      this.prisma.lessonVideo.findUnique({ where: { lesson_id: lessonId }, select: { upload_id: true } }),
+      this.prisma.lessonVideo.findUnique({
+        where: { lesson_id: lessonId },
+        select: { upload_id: true },
+      }),
       this.prisma.lessonMaterial.findMany({
         where: { lesson_id: lessonId, upload_id: { not: null } },
         select: { upload_id: true },
@@ -197,7 +270,10 @@ export class LessonMediaService {
 
   /** HLS prefix of a lesson's video, read before the lesson is deleted. */
   async hlsPrefixOfLesson(lessonId: string): Promise<string | null> {
-    const video = await this.prisma.lessonVideo.findUnique({ where: { lesson_id: lessonId }, select: { hls_prefix: true } });
+    const video = await this.prisma.lessonVideo.findUnique({
+      where: { lesson_id: lessonId },
+      select: { hls_prefix: true },
+    });
     return video?.hls_prefix ?? null;
   }
 
@@ -228,34 +304,44 @@ export class LessonMediaService {
     return Promise.all(records.map((record) => this.toMaterial(record)));
   }
 
-  private async nextMaterialPosition(lessonId: string): Promise<number> {
-    const { _max } = await this.prisma.lessonMaterial.aggregate({
-      where: { lesson_id: lessonId },
-      _max: { position: true },
-    });
-    return _max.position === null ? 0 : _max.position + 1;
+  private async currentUploads(lessonId: string): Promise<{ video: string | null; materials: Set<string> }> {
+    const [video, materials] = await Promise.all([
+      this.prisma.lessonVideo.findUnique({
+        where: { lesson_id: lessonId },
+        select: { upload_id: true },
+      }),
+      this.prisma.lessonMaterial.findMany({
+        where: { lesson_id: lessonId, upload_id: { not: null } },
+        select: { upload_id: true },
+      }),
+    ]);
+    return {
+      video: video?.upload_id ?? null,
+      materials: new Set(materials.flatMap((item) => (item.upload_id ? [item.upload_id] : []))),
+    };
   }
 
   private async assertLessonExists(lessonId: string): Promise<void> {
-    const lesson = await this.prisma.lesson.findUnique({ where: { id: lessonId }, select: { id: true } });
+    const lesson = await this.prisma.lesson.findUnique({
+      where: { id: lessonId },
+      select: { id: true },
+    });
     if (!lesson) throw new NotFoundException(`Lesson #${lessonId} not found`);
   }
 
   private async findVideoOrFail(lessonId: string) {
-    const video = await this.prisma.lessonVideo.findUnique({ where: { lesson_id: lessonId } });
+    const video = await this.prisma.lessonVideo.findUnique({
+      where: { lesson_id: lessonId },
+    });
     if (!video) throw new NotFoundException(`Lesson #${lessonId} has no video`);
     return video;
   }
 
   private async findMaterialOrFail(id: string) {
-    const material = await this.prisma.lessonMaterial.findUnique({ where: { id } });
+    const material = await this.prisma.lessonMaterial.findUnique({
+      where: { id },
+    });
     if (!material) throw new NotFoundException(`Material #${id} not found`);
     return material;
   }
-}
-
-/** IMAGE for image uploads, FILE for other uploads and links. */
-function materialType(item: AttachMaterialDto, uploads: Map<string, UploadRecord>): MaterialType {
-  const upload = item.upload_id ? uploads.get(item.upload_id) : undefined;
-  return upload && isImageMime(upload.mime_type) ? 'IMAGE' : 'FILE';
 }
