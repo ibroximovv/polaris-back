@@ -157,7 +157,9 @@ describe('AuthService', () => {
 
     it('rejects an invalid or expired token', async () => {
       jwtService.verifyAsync.mockRejectedValue(new Error('jwt expired'));
-      await expect(service.refresh('bad')).rejects.toThrow(new UnauthorizedException('Invalid or expired refresh token'));
+      await expect(service.refresh('bad')).rejects.toThrow(
+        new UnauthorizedException('Invalid or expired refresh token'),
+      );
     });
 
     it('rejects a token of the wrong type', async () => {
@@ -244,36 +246,6 @@ describe('AuthService', () => {
       usersService.findByPhone.mockResolvedValue(user);
       otpService.verify.mockRejectedValue(new BadRequestException('Invalid or expired code'));
       await expect(service.resetPassword(dto)).rejects.toThrow(BadRequestException);
-      expect(usersService.updateRecord).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('sendPhoneCode', () => {
-    it("sends a code to the user's phone", async () => {
-      usersService.findRecordById.mockResolvedValue(user);
-      otpService.send.mockResolvedValue({ expires_in: 300, resend_in: 60 });
-      await service.sendPhoneCode(user.id);
-      expect(otpService.send).toHaveBeenCalledWith(user.phone, 'VERIFY_PHONE');
-    });
-
-    it('rejects an already verified phone', async () => {
-      usersService.findRecordById.mockResolvedValue({ ...user, phone_verified_at: new Date() });
-      await expect(service.sendPhoneCode(user.id)).rejects.toThrow(ConflictException);
-    });
-  });
-
-  describe('verifyPhone', () => {
-    it('marks the phone as verified', async () => {
-      usersService.findRecordById.mockResolvedValue(user);
-      const result = await service.verifyPhone(user.id, '123456');
-      expect(otpService.verify).toHaveBeenCalledWith(user.phone, 'VERIFY_PHONE', '123456');
-      expect(result.phone_verified_at).toEqual(expect.any(String));
-    });
-
-    it('fails on a wrong code', async () => {
-      usersService.findRecordById.mockResolvedValue(user);
-      otpService.verify.mockRejectedValue(new BadRequestException('Invalid or expired code'));
-      await expect(service.verifyPhone(user.id, '000000')).rejects.toThrow(BadRequestException);
       expect(usersService.updateRecord).not.toHaveBeenCalled();
     });
   });

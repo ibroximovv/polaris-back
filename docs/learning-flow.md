@@ -43,13 +43,16 @@ Video va rasm brauzerda ochiladi (video seek qilinadi), hujjatlar asl nomi bilan
 
 ## Dars videosi va qo'llanmalari
 
-**Video (darsga bitta):** `PUT /lessons/:id/video { upload_id | url, title?, duration? }`. `upload_id` va `url` dan aniq bittasi
-(bazada CHECK). Upload video bo'lishi shart (aks holda `415`). Yangi video eskisini almashtiradi va eskisining upload'ini o'chiradi.
-Tahrirlash: `PATCH /lessons/:id/video { title?, duration? }`, o'chirish: `DELETE /lessons/:id/video`.
+Video, rasmlar va fayllar dars bilan birga yuboriladi: `POST /lessons` va `PATCH /lessons/:id` body'sida
+`video { upload_id | url, title?, duration? }`, `image_upload_ids[]`, `file_upload_ids[]`.
 
-**Qo'llanmalar (fayllar, rasmlar; istalgancha):** `POST /lessons/:id/materials { items: [{ upload_id | url, title?, type? }] }`.
-Ular berilgan tartibda oxiriga qo'shiladi. Tur berilmasa rasm upload'i `IMAGE`, qolgani `FILE` bo'ladi. Video upload qo'llanma bo'la olmaydi (`415`).
-Tartib: `PUT /lessons/:id/materials/order { material_ids }`, tahrirlash/o'chirish: `PATCH` / `DELETE /lessons/materials/:materialId`.
+**Video (darsga bitta):** `upload_id` va `url` dan aniq bittasi. Upload video bo'lishi shart (aks holda `415`).
+Yangi video eskisini almashtiradi va eskisining upload'ini o'chiradi; `PATCH` da `"video": null` videoni o'chiradi.
+
+**Rasmlar va fayllar (istalgancha):** rasm upload'i rasm bo'lishi kerak, fayl esa video bo'lmasligi kerak (`415`).
+`PATCH` da ro'yxat to'liq yangi ro'yxat: chiqarib tashlanganlar fayli bilan o'chiriladi. Tartib: rasmlar, keyin fayllar, keyin tashqi havolalar.
+Tartibni qo'lda o'zgartirish: `PUT /lessons/:id/materials/order { material_ids }`, tahrirlash/o'chirish: `PATCH` / `DELETE /lessons/materials/:materialId`.
+Barcha upload'lar yozishdan oldin tekshiriladi, xato bo'lsa dars yaratilmaydi.
 
 - Server video davomiyligini o'zi aniqlamaydi: `duration` frontend'dan keladi (`<video>` metadata'si). **`duration` siz video kuzatilmaydi va talab qilinmaydi.**
 - Talaba hammasini `GET /lessons/:id` dan oladi (`video`, `materials`, `test`); qo'llanmalar alohida: `GET /lessons/:id/materials`. Qulflangan darsda 403.

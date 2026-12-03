@@ -217,15 +217,6 @@ Javob `204`. Keyin foydalanuvchi yangi parol bilan kiradi (eski sessiyalar bekor
 
 > **Test muhitida** (`SMS_PROVIDER=log`) javobda `"debug_code": "123456"` ham keladi, SMS kerak emas. Production'da bu maydon bo'lmaydi.
 
-### Telefonni tasdiqlash (ixtiyoriy)
-
-Hozircha kirish uchun tasdiqlash shart emas. Profilda "Tasdiqlash" tugmasi uchun:
-
-```http
-POST /auth/phone/send-code          → 200 { "expires_in": 300, "resend_in": 60 }   (409: allaqachon tasdiqlangan)
-POST /auth/phone/verify  { "code": "123456" }   → 200 User (phone_verified_at to'ldirilgan)
-```
-
 ---
 
 ## 3. Ochiq sahifalar (kirishsiz)
@@ -893,42 +884,52 @@ Admin oddiy admin yoki super-admin hisobini tahrirlay olmaydi (`403`), o'z rolin
 
 ### Kontent: kurs, modul, dars
 
+Fayllar (rasm, video, pdf...) avval `POST /uploads` orqali yuklanadi (8-bo'lim), keyin bu yerga `upload_id` bilan beriladi.
+
 ```http
-POST   /courses        { title, slug?, subtitle?, description?, cover_url?, learning_outcomes?: string[], test_weight?, certificate_min_score?, is_published? }
+POST   /courses        { title, slug?, subtitle?, description?, cover_url?, price?, learning_outcomes?: string[], test_weight?, certificate_min_score?, is_published? }
 PATCH  /courses/{id}
 DELETE /courses/{id}
 
-POST   /modules        { course_id, title, description?, position? }
-PATCH  /modules/{id}   { title?, description?, position? }
+POST   /modules        { course_id, title, description?, image_upload_id, file_upload_ids?: string[], position? }
+PATCH  /modules/{id}   { title?, description?, image_upload_id?, file_upload_ids?, position? }
 DELETE /modules/{id}
 
-POST   /lessons        { module_id, title, description?, content? (markdown), position? }
-PATCH  /lessons/{id}
+POST   /lessons        { module_id, title, description?, content? (markdown), position?, video?, image_upload_ids?: string[], file_upload_ids?: string[] }
+PATCH  /lessons/{id}   { title?, description?, content?, position?, video?, image_upload_ids?, file_upload_ids? }
 DELETE /lessons/{id}
 ```
 
-Tartibni sudrab o'zgartirish: har elementga `PATCH` bilan yangi `position` yuboriladi.
+- `price`: so'mda (UZS), `0` = bepul. Payme integratsiyasi shu maydondan foydalanadi.
+- Modul: `image_upload_id` majburiy (rasm bo'lishi shart, aks holda `415`), `file_upload_ids` ixtiyoriy. Javobda `image` va `files` imzolangan havolalar bilan keladi.
+- Tahrirlashda (`PATCH`) ro'yxatlar **to'liq yangi ro'yxat**: ro'yxatda qolganlar saqlanadi, chiqarib tashlanganlar fayli bilan o'chiriladi, yangilari qo'shiladi, tartib ro'yxat tartibida. Maydon yuborilmasa o'zgarmaydi, `[]` hammasini o'chiradi. Yangi `image_upload_id` eski rasmni almashtiradi.
+- Tartibni sudrab o'zgartirish: har elementga `PATCH` bilan yangi `position` yuboriladi.
 
-**Dars videosi** (avval fayl yuklanadi, 8-bo'lim):
+**Dars videosi, rasmlari va fayllari** dars bilan birga yuboriladi; `POST`/`PATCH /lessons` to'liq `LessonDetail` qaytaradi:
 
 ```http
-PUT    /lessons/{id}/video    { "upload_id": "up1...", "title": "Kirish", "duration": 600 }    ← yoki { "url": "https://youtube..." }
-PATCH  /lessons/{id}/video    { "title"?, "duration"? }
-DELETE /lessons/{id}/video
-POST   /lessons/{id}/video/hls        → 202, HLS'ga o'girishni qayta boshlash (hls_status: FAILED bo'lsa)
+POST /lessons
+{
+  "module_id": "m1...",
+  "title": "Samarqand tarixi",
+  "video": { "upload_id": "up1...", "title": "Kirish", "duration": 600 },   ← yoki { "url": "https://..." }
+  "image_upload_ids": ["up2...", "up3..."],
+  "file_upload_ids": ["up4..."]
+}
 ```
 
-Yuklangan video avtomatik HLS'ga o'giriladi: `hls_status` `PENDING → PROCESSING → READY`. Admin panelda holatni ko'rsating.
-`duration` ni frontend `<video>` metadata'sidan olib yuborishi mumkin, yuborilmasa server o'zi aniqlaydi.
-
-**Materiallar:**
+- `video`: `upload_id` (video fayl) yoki `url` dan aniq bittasi. `PATCH` da yangi obyekt videoni almashtiradi, `"video": null` o'chiradi.
+- Materiallar tartibi: avval rasmlar, keyin fayllar (har biri ro'yxat tartibida).
 
 ```http
-POST   /lessons/{id}/materials         { "items": [ { "upload_id": "up2...", "title": "Konspekt" }, { "url": "https://...", "title": "Havola", "type": "FILE" } ] }
+POST   /lessons/{id}/video/hls         → 202, HLS'ga o'girishni qayta boshlash (hls_status: FAILED bo'lsa)
 PUT    /lessons/{id}/materials/order   { "material_ids": ["mt2...", "mt1..."] }
 PATCH  /lessons/materials/{materialId} { "title"?, "type"? }
 DELETE /lessons/materials/{materialId}
 ```
+
+Yuklangan video avtomatik HLS'ga o'giriladi: `hls_status` `PENDING → PROCESSING → READY`. Admin panelda holatni ko'rsating.
+`duration` ni frontend `<video>` metadata'sidan olib yuboradi; yuborilmasa video kuzatilmaydi.
 
 ### Test muharriri
 

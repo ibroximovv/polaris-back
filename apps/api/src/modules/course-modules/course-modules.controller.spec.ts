@@ -18,7 +18,7 @@ describe('CourseModulesController', () => {
   it('delegates CRUD to the service', async () => {
     service.create.mockResolvedValue('created');
     service.findOne.mockResolvedValue('module');
-    await expect(controller.create({ course_id: 'c1', title: 'M' })).resolves.toBe('created');
+    await expect(controller.create({ course_id: 'c1', title: 'M', image_upload_id: 'i1' })).resolves.toBe('created');
     await expect(controller.findOne('m1')).resolves.toBe('module');
   });
 });

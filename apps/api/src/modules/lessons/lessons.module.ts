@@ -7,14 +7,13 @@ import { ProgressModule } from '../progress/progress.module';
 import { UploadsModule } from '../uploads/uploads.module';
 import { LessonHlsProcessor } from './lesson-hls.processor';
 import { LessonHlsService } from './lesson-hls.service';
-import { LessonMediaController } from './lesson-media.controller';
 import { LessonMediaService } from './lesson-media.service';
 import { LessonsController } from './lessons.controller';
 import { LessonsService } from './lessons.service';
 
 @Module({
   imports: [ProgressModule, UploadsModule, StorageModule, MediaModule, JobsModule.registerQueues(QUEUES.MEDIA)],
-  controllers: [LessonsController, LessonMediaController],
+  controllers: [LessonsController],
   providers: [LessonsService, LessonMediaService, LessonHlsService, LessonHlsProcessor],
 })
 export class LessonsModule {}

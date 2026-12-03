@@ -7,7 +7,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import type { AuthResponse, AuthTokens, OtpSentResponse, User } from '@nestjs-template/types';
+import type { AuthResponse, AuthTokens, OtpSentResponse } from '@nestjs-template/types';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'node:crypto';
 import { envs } from '../../config/envs';
@@ -103,23 +103,6 @@ export class AuthService {
       phone_verified_at: user.phone_verified_at ?? new Date(),
     });
     this.logger.log(`User ${user.id} reset the password`);
-  }
-
-  /** Sends a confirmation code to the signed-in user's phone. */
-  async sendPhoneCode(userId: string): Promise<OtpSentResponse> {
-    const user = await this.usersService.findRecordById(userId);
-    if (user.phone_verified_at) throw new ConflictException('Phone is already verified');
-    return this.otpService.send(user.phone, 'VERIFY_PHONE');
-  }
-
-  /** Confirms the signed-in user's phone with the SMS code. */
-  async verifyPhone(userId: string, code: string): Promise<User> {
-    const user = await this.usersService.findRecordById(userId);
-    if (user.phone_verified_at) return toUserResponse(user);
-    await this.otpService.verify(user.phone, 'VERIFY_PHONE', code);
-    const updated = await this.usersService.updateRecord(user.id, { phone_verified_at: new Date() });
-    this.logger.log(`User ${user.id} verified the phone`);
-    return toUserResponse(updated);
   }
 
   private async signIn(user: UserRecord): Promise<AuthResponse> {

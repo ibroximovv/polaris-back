@@ -118,18 +118,16 @@ describe('LessonMediaService', () => {
     });
   });
 
-  describe('updateVideo / removeVideo', () => {
-    it('updates and removes the video with its upload', async () => {
+  describe('removeVideo', () => {
+    it('removes the video with its upload', async () => {
       prisma.lessonVideo.findUnique.mockResolvedValue(makeVideo());
-      await expect(service.updateVideo('l1', { duration: 700 })).resolves.toMatchObject({ duration: 700 });
       await service.removeVideo('l1');
       expect(prisma.lessonVideo.delete).toHaveBeenCalledWith({ where: { lesson_id: 'l1' } });
       expect(uploads.deleteUploads).toHaveBeenCalledWith(['up1']);
     });
 
     it('404s when the lesson has no video', async () => {
-      await expect(service.updateVideo('l1', {})).rejects.toThrow(new NotFoundException('Lesson #l1 has no video'));
-      await expect(service.removeVideo('l1')).rejects.toThrow(NotFoundException);
+      await expect(service.removeVideo('l1')).rejects.toThrow(new NotFoundException('Lesson #l1 has no video'));
     });
   });
 
@@ -141,33 +139,6 @@ describe('LessonMediaService', () => {
       ]);
       const result = await service.listMaterials('l1');
       expect(result.map((item) => item.url)).toEqual(['http://signed', 'https://x/a.pdf']);
-    });
-
-    it('attaches uploads and links in order, detecting the type', async () => {
-      await service.addMaterials('l1', {
-        items: [{ upload_id: PDF_UPLOAD }, { upload_id: PNG_UPLOAD, title: 'Xarita' }, { url: 'https://x/a.pdf' }],
-      });
-      expect(uploads.getAttachable).toHaveBeenCalledWith(PDF_UPLOAD, 'material');
-      expect(prisma.lessonMaterial.create.mock.calls.map(([arg]) => [arg.data.type, arg.data.position])).toEqual([
-        ['FILE', 2],
-        ['IMAGE', 3],
-        ['FILE', 4],
-      ]);
-    });
-
-    it('rejects items without exactly one source and repeated uploads', async () => {
-      await expect(service.addMaterials('l1', { items: [{ title: 'x' }] })).rejects.toThrow(BadRequestException);
-      await expect(
-        service.addMaterials('l1', { items: [{ upload_id: PDF_UPLOAD }, { upload_id: PDF_UPLOAD }] }),
-      ).rejects.toThrow(new BadRequestException('An upload is listed more than once'));
-      expect(prisma.lessonMaterial.create).not.toHaveBeenCalled();
-    });
-
-    it('propagates a video upload rejection', async () => {
-      uploads.getAttachable.mockRejectedValueOnce(new UnsupportedMediaTypeException());
-      await expect(service.addMaterials('l1', { items: [{ upload_id: VIDEO_UPLOAD }] })).rejects.toThrow(
-        UnsupportedMediaTypeException,
-      );
     });
 
     it('updates and removes a material with its upload', async () => {
@@ -206,6 +177,93 @@ describe('LessonMediaService', () => {
           new BadRequestException('material_ids must list all 2 materials of the lesson'),
         );
       });
+    });
+  });
+
+  describe('checkMedia', () => {
+    it('checks every new upload against its target', async () => {
+      await service.checkMedia(null, {
+        video: { upload_id: VIDEO_UPLOAD },
+        image_upload_ids: [PNG_UPLOAD],
+        file_upload_ids: [PDF_UPLOAD],
+      });
+      expect(uploads.getAttachable.mock.calls).toEqual([
+        [VIDEO_UPLOAD, 'video'],
+        [PNG_UPLOAD, 'image'],
+        [PDF_UPLOAD, 'material'],
+      ]);
+    });
+
+    it('skips uploads already attached to the lesson', async () => {
+      prisma.lessonVideo.findUnique.mockResolvedValue({ upload_id: VIDEO_UPLOAD });
+      prisma.lessonMaterial.findMany.mockResolvedValue([{ upload_id: PDF_UPLOAD }]);
+      await service.checkMedia('l1', { video: { upload_id: VIDEO_UPLOAD }, file_upload_ids: [PDF_UPLOAD] });
+      expect(uploads.getAttachable).not.toHaveBeenCalled();
+    });
+
+    it('rejects a video without exactly one source and repeated uploads', async () => {
+      await expect(service.checkMedia(null, { video: { title: 'x' } })).rejects.toThrow(BadRequestException);
+      await expect(
+        service.checkMedia(null, { image_upload_ids: [PNG_UPLOAD], file_upload_ids: [PNG_UPLOAD] }),
+      ).rejects.toThrow(new BadRequestException('An upload is listed more than once'));
+    });
+
+    it('propagates a wrong upload type', async () => {
+      uploads.getAttachable.mockRejectedValueOnce(new UnsupportedMediaTypeException());
+      await expect(service.checkMedia(null, { file_upload_ids: [VIDEO_UPLOAD] })).rejects.toThrow(
+        UnsupportedMediaTypeException,
+      );
+    });
+  });
+
+  describe('applyMedia / syncMaterials', () => {
+    const tx = {
+      lessonMaterial: { deleteMany: jest.fn(), update: jest.fn(), create: jest.fn() },
+    };
+
+    beforeEach(() => {
+      tx.lessonMaterial.deleteMany.mockReset();
+      tx.lessonMaterial.update.mockReset();
+      tx.lessonMaterial.create.mockReset();
+      (prisma.$transaction as jest.Mock).mockImplementation((fn: (client: typeof tx) => Promise<unknown>) => fn(tx));
+    });
+
+    it('sets the video, removes it on null and does nothing when absent', async () => {
+      await service.applyMedia('l1', { video: { url: 'https://x/v.mp4' } });
+      expect(prisma.lessonVideo.upsert).toHaveBeenCalled();
+      prisma.lessonVideo.findUnique.mockResolvedValue(makeVideo());
+      await service.applyMedia('l1', { video: null });
+      expect(prisma.lessonVideo.delete).toHaveBeenCalledWith({ where: { lesson_id: 'l1' } });
+      prisma.lessonVideo.delete.mockClear();
+      await service.applyMedia('l1', {});
+      expect(prisma.lessonVideo.delete).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('replaces the listed type, keeps the other one and orders images, files, then links', async () => {
+      prisma.lessonMaterial.findMany.mockResolvedValue([
+        makeMaterial({ id: 'img-old', type: 'IMAGE', upload_id: 'img-old-up' }),
+        makeMaterial({ id: 'doc', type: 'FILE', upload_id: PDF_UPLOAD }),
+        makeMaterial({ id: 'lnk', upload_id: null, upload: null, external_url: 'https://x/a.pdf' }),
+      ]);
+      await service.syncMaterials('l1', [PNG_UPLOAD], undefined);
+      expect(tx.lessonMaterial.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['img-old'] } } });
+      expect(tx.lessonMaterial.create).toHaveBeenCalledWith({
+        data: { lesson_id: 'l1', upload_id: PNG_UPLOAD, type: 'IMAGE', position: 0 },
+      });
+      expect(tx.lessonMaterial.update).toHaveBeenCalledWith({
+        where: { upload_id: PDF_UPLOAD },
+        data: { type: 'FILE', position: 1 },
+      });
+      expect(tx.lessonMaterial.update).toHaveBeenCalledWith({ where: { id: 'lnk' }, data: { position: 2 } });
+      expect(uploads.deleteUploads).toHaveBeenCalledWith(['img-old-up']);
+    });
+
+    it('maps a concurrent attach to 409', async () => {
+      prisma.lessonMaterial.findMany.mockResolvedValue([]);
+      prisma.$transaction.mockRejectedValue({ code: 'P2002' });
+      await expect(service.syncMaterials('l1', undefined, [PDF_UPLOAD])).rejects.toThrow(ConflictException);
+      expect(uploads.deleteUploads).not.toHaveBeenCalled();
     });
   });
 
