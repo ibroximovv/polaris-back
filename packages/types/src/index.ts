@@ -9,3 +9,4 @@ export * from './lib/notifications';
 export * from './lib/certificates';
 export * from './lib/reports';
 export * from './lib/assignments';
+export * from './lib/payments';

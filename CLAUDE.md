@@ -64,6 +64,7 @@ packages/
 | `notifications` | tayyor | ilova ichidagi xabarlar + socket (`notification:new`) + push (FCM), qurilmalar, admin xabari |
 | `audit-logs` | tayyor | staff'ning har bir o'zgarishi global interceptor orqali yoziladi; ko'rish faqat SUPER_ADMIN |
 | `reports` | tayyor | admin dashboard, `students.xlsx` eksport (exceljs). To'lov ko'rsatkichlari to'lov blokida |
+| `payments` | tayyor (Payme) | buyurtma (`orders`, kurs narxidan), Payme Merchant API webhook `POST /payments/payme` (6 metod, Basic auth, JWT/throttle'siz, doim HTTP 200), kassa havolasi `POST /payments/checkout`, `payme_transactions` jurnali, to'lovda `enrollments` yaratiladi, qaytarishda o'chiriladi. Fiskal chek `PAYME_IKPU_CODE` bo'lsa `detail` bilan. `PaymentsService.hasAccess()` hali dars/progress'ga ulanmagan. Click va bo'lib to'lash keyin |
 | `maintenance` | tayyor | kunlik cron (MAINTENANCE queue): eski OTP/upload'larni tozalash, osilgan topshiriqlarni qayta navbatga qo'yish, sertifikatlarni qayta tekshirish |
 | `todos` | namuna | shablondan qolgan, domen emas, keyin o'chiriladi |
 

@@ -5,7 +5,9 @@ export type NotificationType =
   | 'CERTIFICATE_ELIGIBLE'
   | 'CERTIFICATE_ISSUED'
   | 'SUBMISSION_REVIEWED'
-  | 'SUBMISSION_FAILED';
+  | 'SUBMISSION_FAILED'
+  | 'PAYMENT_SUCCEEDED'
+  | 'PAYMENT_REFUNDED';
 
 export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   'SYSTEM',
@@ -13,6 +15,8 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   'CERTIFICATE_ISSUED',
   'SUBMISSION_REVIEWED',
   'SUBMISSION_FAILED',
+  'PAYMENT_SUCCEEDED',
+  'PAYMENT_REFUNDED',
 ];
 
 export interface AppNotification {

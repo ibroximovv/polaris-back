@@ -107,4 +107,20 @@ describe('parseEnvs', () => {
       /must be different/,
     );
   });
+
+  it('defaults Payme to the sandbox and validates its settings', () => {
+    const envs = parseEnvs(required);
+    expect(envs.PAYME_CHECKOUT_URL).toBe('https://test.paycom.uz');
+    expect(envs.PAYME_ACCOUNT_FIELD).toBe('order_id');
+    expect(envs.PAYME_KEY).toBeUndefined();
+    expect(envs.PAYME_UNITS).toBeUndefined();
+
+    expect(parseEnvs({ ...required, PAYME_CHECKOUT_URL: 'https://checkout.paycom.uz/', PAYME_UNITS: '1501' })).toMatchObject({
+      PAYME_CHECKOUT_URL: 'https://checkout.paycom.uz',
+      PAYME_UNITS: 1501,
+    });
+    expect(() => parseEnvs({ ...required, PAYME_IKPU_CODE: '10305008003000000' })).toThrow(/PAYME_PACKAGE_CODE/);
+    expect(() => parseEnvs({ ...required, PAYME_CHECKOUT_URL: 'checkout.paycom.uz' })).toThrow(/PAYME_CHECKOUT_URL/);
+    expect(() => parseEnvs({ ...required, PAYME_VAT_PERCENT: '120' })).toThrow(/PAYME_VAT_PERCENT/);
+  });
 });

@@ -161,6 +161,26 @@ export interface Envs {
   FCM_CLIENT_EMAIL: string | undefined;
   /** PEM private key of the service account; "\n" sequences are turned into new lines. */
   FCM_PRIVATE_KEY: string | undefined;
+
+  // Payments: Payme Merchant API (https://developer.help.paycom.uz/protokol-merchant-api/)
+  /** Cash register (kassa) id from the Payme business cabinet. Without it checkout links cannot be built. */
+  PAYME_MERCHANT_ID: string | undefined;
+  /** Cash register key (test or production). Payme signs requests with Basic "Paycom:<key>"; without it every request is refused. */
+  PAYME_KEY: string | undefined;
+  /** Name of the `account` field set up for the cash register. */
+  PAYME_ACCOUNT_FIELD: string;
+  /** Checkout origin: https://test.paycom.uz (sandbox) or https://checkout.paycom.uz (production). */
+  PAYME_CHECKOUT_URL: string;
+  /** Where Payme sends the student back after paying (`c=` parameter). */
+  PAYME_RETURN_URL: string | undefined;
+  /** IKPU (MXIK) of the course service. When set, receipts are fiscalized through `detail`; otherwise the data loaded on the cash register is used. */
+  PAYME_IKPU_CODE: string | undefined;
+  /** Package code of the IKPU (tasnif.soliq.uz). Required together with PAYME_IKPU_CODE. */
+  PAYME_PACKAGE_CODE: string | undefined;
+  /** VAT percent of the receipt line (0 when not a VAT payer). */
+  PAYME_VAT_PERCENT: number;
+  /** Optional unit classifier code of the receipt line. */
+  PAYME_UNITS: number | undefined;
 }
 
 const DURATION_UNITS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 };
@@ -382,6 +402,16 @@ export function parseEnvs(source: Source): Envs {
     FCM_PROJECT_ID: env.optionalString('FCM_PROJECT_ID'),
     FCM_CLIENT_EMAIL: env.optionalString('FCM_CLIENT_EMAIL'),
     FCM_PRIVATE_KEY: env.optionalString('FCM_PRIVATE_KEY')?.replace(/\\n/g, '\n'),
+
+    PAYME_MERCHANT_ID: env.optionalString('PAYME_MERCHANT_ID'),
+    PAYME_KEY: env.optionalString('PAYME_KEY'),
+    PAYME_ACCOUNT_FIELD: env.string('PAYME_ACCOUNT_FIELD', 'order_id'),
+    PAYME_CHECKOUT_URL: env.string('PAYME_CHECKOUT_URL', 'https://test.paycom.uz').replace(/\/+$/, ''),
+    PAYME_RETURN_URL: env.optionalString('PAYME_RETURN_URL'),
+    PAYME_IKPU_CODE: env.optionalString('PAYME_IKPU_CODE'),
+    PAYME_PACKAGE_CODE: env.optionalString('PAYME_PACKAGE_CODE'),
+    PAYME_VAT_PERCENT: env.int('PAYME_VAT_PERCENT', 0, { min: 0, max: 100 }),
+    PAYME_UNITS: env.optionalString('PAYME_UNITS') === undefined ? undefined : env.int('PAYME_UNITS', 0, { min: 1 }),
   };
 
   if (envs.PUSH_PROVIDER === 'fcm' && (!envs.FCM_PROJECT_ID || !envs.FCM_CLIENT_EMAIL || !envs.FCM_PRIVATE_KEY)) {
@@ -393,6 +423,13 @@ export function parseEnvs(source: Source): Envs {
   }
   if (!envs.SMS_OTP_TEMPLATE.includes('{code}')) {
     env.errors.push('SMS_OTP_TEMPLATE must contain the {code} placeholder');
+  }
+
+  if (envs.PAYME_IKPU_CODE !== undefined && envs.PAYME_PACKAGE_CODE === undefined) {
+    env.errors.push('PAYME_PACKAGE_CODE is required when PAYME_IKPU_CODE is set (Payme rejects receipts without it)');
+  }
+  if (!/^https?:\/\/[^/]+$/.test(envs.PAYME_CHECKOUT_URL)) {
+    env.errors.push(`PAYME_CHECKOUT_URL must be an origin like https://checkout.paycom.uz, got "${envs.PAYME_CHECKOUT_URL}"`);
   }
 
   if (envs.JWT_ACCESS_SECRET !== '' && envs.JWT_ACCESS_SECRET === envs.JWT_REFRESH_SECRET) {
