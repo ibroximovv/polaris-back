@@ -30,11 +30,7 @@ Endpoints available out of the box:
 
 - `GET /api` - hello message
 - `GET /api/health` - health check with uptime + timestamp
-- `GET /api/todos` - list todos
-- `POST /api/todos` - create a todo `{ "title": "..." }`
-- `GET /api/todos/:id` - get one todo
-- `PATCH /api/todos/:id` - update a todo
-- `DELETE /api/todos/:id` - delete a todo
+- Feature routes: `/api/v1/...` (Swagger at `/api/docs`)
 
 ### Build for production
 
@@ -80,12 +76,10 @@ nestjs-template/
 |     |- src/app/
 |        |- app.module.ts  # Root module wiring controllers + providers
 |        |- health.controller.ts  # GET /api/health
-|        |- todos.controller.ts   # CRUD /api/todos
-|        |- todos.service.ts      # In-memory todos store (replace with DB)
 |     |- Dockerfile         # Multi-stage Docker build
 |- packages/
    |- types/               # Shared DTOs and interfaces (scope:shared tag)
-      |- src/lib/types.ts  # HealthResponse, Todo, CreateTodoDto, UpdateTodoDto
+      |- src/lib/types.ts  # HealthResponse
 ```
 
 ### Module Boundary Tags
@@ -160,16 +154,6 @@ docker run -p 3000:3000 nestjs-api
 - **PR insights** - Shows exactly which tasks ran, which were cache hits, and what slowed down your pipeline.
 
 Docs -> https://nx.dev/nx-cloud
-
----
-
-## Replacing the In-Memory Store
-
-`TodosService` uses a plain array. Drop in any persistence layer:
-
-- **TypeORM** - `npx nx add @nx/typeorm` (or install manually + `TypeOrmModule.forRoot(...)`)
-- **Prisma** - add `prisma` + `@prisma/client`, generate, inject `PrismaService`
-- **MikroORM**, **Mongoose**, **Drizzle** - follow the same pattern
 
 ---
 

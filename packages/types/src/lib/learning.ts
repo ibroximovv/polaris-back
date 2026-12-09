@@ -1,5 +1,7 @@
 // Learning shapes: course -> modules (final test) -> lessons (video, materials, optional test), plus progress and stats.
 
+import type { InstallmentOption } from './payments';
+
 export interface Course {
   id: string;
   /** URL-friendly unique name for public pages, e.g. "gid-tayyorlash". */
@@ -17,6 +19,8 @@ export interface Course {
   test_weight: number;
   /** Final score (0-100) needed for a certificate. */
   certificate_min_score: number;
+  /** Month counts the price may be split into, e.g. [3, 6]; empty = full payment only. */
+  installment_months: number[];
   is_published: boolean;
   created_at: string;
   updated_at: string;
@@ -169,6 +173,8 @@ export interface PublicCourseDetail extends Course {
   lessons_count: number;
   /** Sum of lesson video durations, seconds. */
   total_video_seconds: number;
+  /** Payment in parts, one entry per `installment_months` value (price block, FE-03). */
+  installment_options: InstallmentOption[];
   modules: PublicCourseModule[];
 }
 

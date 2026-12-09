@@ -83,7 +83,7 @@ export interface PaymeCheckoutLinkParams {
   lang: string;
   /** https://test.paycom.uz or https://checkout.paycom.uz */
   checkoutUrl: string;
-  /** Return page after payment (`c=`); omitted when empty. */
+  /** Return page after payment (`c=`); `order_id=<id>` is appended. Omitted when empty. */
   returnUrl?: string;
 }
 
@@ -98,7 +98,13 @@ export function buildPaymeCheckoutUrl(params: PaymeCheckoutLinkParams): string {
     `a=${toTiyin(params.amountInSom)}`,
     `l=${params.lang}`,
   ];
-  if (params.returnUrl) parts.push(`c=${params.returnUrl}`);
+  if (params.returnUrl) parts.push(`c=${withOrderId(params.returnUrl, params.orderId)}`);
   const encoded = Buffer.from(parts.join(';'), 'utf-8').toString('base64');
   return `${params.checkoutUrl.replace(/\/+$/, '')}/${encoded}`;
+}
+
+/** Appends `order_id` to the return URL so the result page knows which order to check. */
+function withOrderId(returnUrl: string, orderId: string): string {
+  const separator = returnUrl.includes('?') ? '&' : '?';
+  return `${returnUrl}${separator}order_id=${encodeURIComponent(orderId)}`;
 }

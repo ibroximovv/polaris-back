@@ -6,7 +6,7 @@ Barcha buyruqlar serverda, `root` yoki `sudo` huquqi bor foydalanuvchi nomidan b
 ## 1. Nima o'rnatiladi
 
 ```
-                    https://api.polaris.uz     https://media.polaris.uz
+                    https://back.polarisguide.uz     https://media.polaris.uz
                               │                          │
                          ┌────┴──────────── nginx ───────┴────┐   (80/443, SSL)
                          │                                    │
@@ -33,7 +33,7 @@ Fayllar: [`docker-compose.prod.yml`](../docker-compose.prod.yml), [`.env.product
 
 - 2 vCPU, 4 GB RAM, 50+ GB disk (videolar ko'p bo'lsa kattaroq disk yoki alohida S3).
   HLS'ga o'girish (ffmpeg) CPU'ni ko'p ishlatadi: bir vaqtda bitta video o'giriladi.
-- Ikki subdomen serverning IP'siga yo'naltirilgan (DNS `A` yozuvi): masalan `api.polaris.uz` va `media.polaris.uz`.
+- Ikki subdomen serverning IP'siga yo'naltirilgan (DNS `A` yozuvi): masalan `back.polarisguide.uz` va `media.polaris.uz`.
 - 22, 80, 443 portlar ochiq. Boshqa portlar (3000, 5432, 6379, 9000) tashqaridan **yopiq** bo'lishi kerak.
 
 ## 3. Docker o'rnatish
@@ -90,6 +90,7 @@ Eng muhim qiymatlar:
 | `MINIO_PUBLIC_URL` | `https://media.polaris.uz` (brauzer fayllarni shu manzildan oladi) |
 | `TRUST_PROXY` | `1` (nginx orqasida) |
 | `SMS_PROVIDER`, `ESKIZ_*`, `SMS_OTP_TEMPLATE` | Eskiz kabinetidagi email, parol, jo'natuvchi va **tasdiqlangan** shablon matni |
+| `PAYME_*` | Payme kassasi: merchant ID, kalit, `PAYME_CHECKOUT_URL`, `PAYME_RETURN_URL`. Batafsil: [Payme kassasini ulash](#payme-kassasini-ulash) |
 | `PUSH_PROVIDER`, `FCM_*` | Firebase service account JSON'dan (`project_id`, `client_email`, `private_key`). Tayyor bo'lmasa `log` qoldiring |
 
 Barcha o'zgaruvchilar va default qiymatlar: [`.env.example`](../.env.example). API ishga tushishda ularni tekshiradi va xato bo'lsa ro'yxat bilan to'xtaydi.
@@ -135,7 +136,7 @@ sudo apt install -y nginx certbot python3-certbot-nginx
 ```nginx
 # --- API + socket.io ---
 server {
-    server_name api.polaris.uz;
+    server_name back.polarisguide.uz;
 
     # POST /api/v1/uploads (multipart) bilan katta fayl yuborilsa kerak.
     # Katta videolar MinIO'ga to'g'ridan-to'g'ri ketadi, ular bu limitga kirmaydi.
@@ -185,14 +186,55 @@ sudo ln -s /etc/nginx/sites-available/polaris /etc/nginx/sites-enabled/ && sudo 
 ```
 
 ```bash
-sudo certbot --nginx -d api.polaris.uz -d media.polaris.uz
+sudo certbot --nginx -d back.polarisguide.uz -d media.polaris.uz
 ```
 
 Tekshirish:
 
 ```bash
-curl -s https://api.polaris.uz/api/health
+curl -s https://back.polarisguide.uz/api/health
 ```
+
+### Payme kassasini ulash
+
+Payme serveri API'ga to'g'ridan-to'g'ri so'rov yuboradi (JSON-RPC, Basic auth). Nginx'da alohida sozlash kerak emas, faqat HTTPS ishlashi shart.
+
+**1. Payme biznes kabinetida** (kassa sozlamalari):
+
+| Maydon | Qiymat |
+| ------ | ------ |
+| Endpoint URL | `https://back.polarisguide.uz/api/v1/payments/payme` |
+| Hisob maydoni (account) | nomi `order_id` (= `PAYME_ACCOUNT_FIELD`), turi: matn (UUID, 36 belgi) |
+| Kalit | test kalit (sandbox uchun) yoki production kalit, `PAYME_KEY` ga yoziladi |
+
+**2. `.env.production`** da `PAYME_MERCHANT_ID`, `PAYME_KEY` (test kalit), `PAYME_CHECKOUT_URL=https://test.paycom.uz`, `PAYME_RETURN_URL` (frontend'dagi natija sahifasi, backend unga `?order_id=<id>` qo'shadi). Keyin `api` ni qayta ishga tushiring.
+
+Endpoint ishlayotganini tekshirish (kalitsiz so'rov HTTP 200 va `-32504` xato qaytarishi kerak):
+
+```bash
+curl -s -X POST https://back.polarisguide.uz/api/v1/payments/payme -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"CheckTransaction","params":{"id":"x"}}'
+```
+
+**3. Test buyurtma (`order_id`) yaratish.** Payme sandbox'i va moderatorlar mavjud, to'lanmagan buyurtma ID'si va summasini so'raydi. Admin token bilan:
+
+```bash
+curl -s -X POST https://back.polarisguide.uz/api/v1/payments/orders \
+  -H "Authorization: Bearer <ADMIN_ACCESS_TOKEN>" -H 'Content-Type: application/json' \
+  -d '{"course_id":"<kurs UUID>"}'
+```
+
+Javobdagi `payme.account` (`{"order_id": "..."}`) va `payme.amount` (tiyinda) sandbox'ga kiritiladi, `checkout_url` orqali to'lov sahifasini ochib ko'rish mumkin.
+
+- Kurs narxi `0` dan katta bo'lishi kerak. Kurs nashr qilinmagan bo'lishi mumkin: alohida yashirin test kurs yaratib, kichik narx qo'yish qulay.
+- Buyurtma admin nomiga ochiladi (`user_id` berilsa, o'sha foydalanuvchiga). To'lanmagan buyurtma bo'lsa o'sha qaytadi.
+- To'langan buyurtma qayta to'lanmaydi. Yangi test uchun to'lovni bekor qiling (refund, kurs yopiladi) yoki boshqa `user_id` bering.
+- Buyurtmalar va tranzaksiyalar: `GET /api/v1/payments/orders`, `GET /api/v1/payments/transactions` (admin).
+
+**4. Moderatsiyadan keyin** `.env.production` da `PAYME_KEY` ni production kalitga, `PAYME_CHECKOUT_URL` ni `https://checkout.paycom.uz` ga almashtiring va `api` ni qayta ishga tushiring. Logda `Payme sandbox checkout ... is in use` ogohlantirishi yo'qolishi kerak.
+
+### Click kassasini ulash
+
+Click kabinetida servis uchun: Prepare URL `https://back.polarisguide.uz/api/v1/payments/click/prepare`, Complete URL `https://back.polarisguide.uz/api/v1/payments/click/complete`. `.env.production` ga `CLICK_SERVICE_ID`, `CLICK_MERCHANT_ID`, `CLICK_SECRET_KEY` yoziladi. So'rovlar md5 imzo bilan tekshiriladi, nginx sozlash kerak emas. Admin jurnali: `GET /api/v1/payments/click-transactions`.
 
 ### MinIO CORS (brauzerdan to'g'ridan-to'g'ri yuklash uchun)
 

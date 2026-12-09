@@ -35,6 +35,8 @@ describe('ReportsService', () => {
     testAttempt: { count: jest.fn(), aggregate: jest.fn() },
     submission: { count: jest.fn() },
     certificate: { count: jest.fn() },
+    order: { aggregate: jest.fn(), count: jest.fn(), findMany: jest.fn() },
+    installmentPlan: { count: jest.fn() },
     $queryRaw: jest.fn(),
   };
   const progress = { getCourseProgress: jest.fn() };
@@ -63,10 +65,27 @@ describe('ReportsService', () => {
     prisma.submission.count.mockResolvedValue(1);
     prisma.certificate.count.mockResolvedValue(3);
     prisma.$queryRaw.mockResolvedValue([{ day: '2026-01-10', count: 2 }]);
+    prisma.order.aggregate
+      .mockResolvedValueOnce({ _sum: { amount: 3000000 } })
+      .mockResolvedValueOnce({ _sum: { amount: 1500000 }, _count: 1 })
+      .mockResolvedValueOnce({ _sum: { amount: 500000 }, _count: 2 });
+    prisma.order.count.mockResolvedValue(4);
+    prisma.installmentPlan.count.mockResolvedValue(3);
+    prisma.order.findMany.mockResolvedValue([{ user_id: 'u1' }]);
 
     const stats = await service.dashboard(new Date('2026-01-10T06:00:00.000Z'));
     expect(stats.students.total).toBe(5);
     expect(stats.learning).toMatchObject({ courses: 2, lessons_completed_7d: 7, average_test_percent_30d: 72 });
+    expect(stats.payments).toEqual({
+      revenue_total: 3000000,
+      revenue_30d: 1500000,
+      paid_orders_30d: 1,
+      pending_orders: 4,
+      active_installment_plans: 3,
+      overdue_installments: 2,
+      overdue_amount: 500000,
+      debtors: 1,
+    });
     expect(stats.registrations_30d).toHaveLength(30);
     expect(stats.registrations_30d[29]).toEqual({ date: '2026-01-10', count: 2 });
   });

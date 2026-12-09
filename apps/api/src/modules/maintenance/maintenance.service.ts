@@ -6,6 +6,7 @@ import { addJob } from '../../jobs/enqueue';
 import { QUEUES } from '../../jobs/queues';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CertificatesService } from '../certificates/certificates.service';
+import { PaymentRemindersService } from '../payments/payment-reminders.service';
 import { UploadsService } from '../uploads/uploads.service';
 
 export const MAINTENANCE_JOBS = {
@@ -19,12 +20,14 @@ export interface MaintenanceReport {
   courses_checked: number;
   students_checked: number;
   newly_eligible: number;
+  payment_reminders_due_soon: number;
+  payment_reminders_overdue: number;
 }
 
 /**
  * Daily housekeeping (BE-50): removes expired SMS codes and unfinished uploads, re-queues
  * assignment checks that never ran, and re-checks certificate eligibility of every published
- * course (catches changes the events missed).
+ * course (catches changes the events missed), and sends installment reminders (BE-12).
  */
 @Injectable()
 export class MaintenanceService implements OnApplicationBootstrap {
@@ -36,6 +39,7 @@ export class MaintenanceService implements OnApplicationBootstrap {
     private readonly prisma: PrismaService,
     private readonly uploads: UploadsService,
     private readonly certificates: CertificatesService,
+    private readonly paymentReminders: PaymentRemindersService,
   ) {}
 
   /**
@@ -97,6 +101,8 @@ export class MaintenanceService implements OnApplicationBootstrap {
     }
     const after = await this.prisma.certificate.count();
 
+    const reminders = await this.paymentReminders.run(now);
+
     const report: MaintenanceReport = {
       expired_otp_codes: expiredOtp,
       stale_uploads: stale.length,
@@ -104,6 +110,8 @@ export class MaintenanceService implements OnApplicationBootstrap {
       courses_checked: courses.length,
       students_checked: studentsChecked,
       newly_eligible: after - before,
+      payment_reminders_due_soon: reminders.due_soon,
+      payment_reminders_overdue: reminders.overdue,
     };
     this.logger.log(`Daily maintenance: ${JSON.stringify(report)}`);
     return report;

@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { LEARNING_WS_EVENTS } from '@nestjs-template/types';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RealtimeService } from '../../realtime/realtime.service';
+import { CourseAccessService } from '../payments/access/course-access.service';
 import type { AuthUser } from '../auth/auth.types';
 import { ProgressService } from './progress.service';
 import { makeCourse, makeModuleRecord, makeProgressRecord } from './progress.test-helpers';
@@ -51,6 +52,8 @@ describe('ProgressService', () => {
   const emitted = (event: string) =>
     realtime.toUser.mock.calls.filter(([, name]) => name === event).map(([, , payload]) => payload);
 
+  const courseAccess = { assertCanStudy: jest.fn() };
+
   beforeEach(async () => {
     jest.resetAllMocks();
     const moduleRef = await Test.createTestingModule({
@@ -58,6 +61,7 @@ describe('ProgressService', () => {
         ProgressService,
         { provide: PrismaService, useValue: prisma },
         { provide: RealtimeService, useValue: realtime },
+        { provide: CourseAccessService, useValue: courseAccess },
       ],
     }).compile();
     service = moduleRef.get(ProgressService);
@@ -99,6 +103,13 @@ describe('ProgressService', () => {
       prisma.lesson.findUnique.mockResolvedValue(lessonLookup(false));
       await expect(service.getLessonContext(student, 'l1')).rejects.toThrow(NotFoundException);
       await expect(service.getLessonContext(admin, 'l1')).resolves.toMatchObject({ status: 'available' });
+    });
+
+    it('rejects an unpaid course before anything else', async () => {
+      courseAccess.assertCanStudy.mockRejectedValue(new ForbiddenException('Course #c1 is not paid'));
+      await expect(service.assertLessonOpen(student, 'l1')).rejects.toThrow('is not paid');
+      await expect(service.assertModuleTestOpen(student, 'm1')).rejects.toThrow('is not paid');
+      expect(courseAccess.assertCanStudy).toHaveBeenCalledWith(student, expect.any(String));
     });
 
     it('rejects a locked lesson for a student', async () => {

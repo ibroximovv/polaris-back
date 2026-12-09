@@ -3,7 +3,7 @@ import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import type { PaymeTransactionState } from '@nestjs-template/types';
 import type { PaymeTransaction, Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { NotificationsService } from '../../notifications/notifications.service';
+import { OrderPaymentService, type PayableOrder, type SettledOrder } from '../order-payment.service';
 import { PAYME_CONFIG, type PaymeConfig } from './payme.config';
 import {
   PAYME_LOGIN,
@@ -21,15 +21,11 @@ import type { PaymeAccount, PaymeRequest, PaymeStatementTransaction } from './pa
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const orderSelect = {
-  id: true,
-  user_id: true,
-  course_id: true,
-  amount: true,
-  status: true,
-  course: { select: { title: true } },
-} as const;
-type PayableOrder = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
+/** Payme reason 3: "transaction error" (the order was paid another way while this one waited). */
+const PAYME_ORDER_PAID_ELSEWHERE_REASON = 3;
+
+/** Thrown inside the perform transaction to roll it back. */
+class OrderNotPendingError extends Error {}
 
 /**
  * Payme Merchant API (JSON-RPC). Payme's server calls us:
@@ -48,7 +44,7 @@ export class PaymeService implements OnModuleInit {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly notifications: NotificationsService,
+    private readonly orderPayment: OrderPaymentService,
     @Inject(PAYME_CONFIG) private readonly config: PaymeConfig,
   ) {}
 
@@ -128,7 +124,7 @@ export class PaymeService implements OnModuleInit {
     const fiscal = this.config.fiscal;
     if (!fiscal) return { allow: true };
 
-    const detail = buildCourseReceipt(order.course.title, amountInTiyin, fiscal);
+    const detail = buildCourseReceipt(OrderPaymentService.describe(order), amountInTiyin, fiscal);
     // Payme rejects a receipt whose total differs from the amount; catch it before money moves.
     if (receiptTotal(detail) !== amountInTiyin) throw PaymeError.invalidAmount();
     return { allow: true, detail };
@@ -190,25 +186,25 @@ export class PaymeService implements OnModuleInit {
     }
 
     const performTime = BigInt(Date.now());
-    const order = await this.prisma.$transaction(async (tx) => {
-      // Conditional update: a parallel PerformTransaction for the same id performs it only once.
-      const { count } = await tx.paymeTransaction.updateMany({
-        where: { id: transaction.id, state: 'CREATED' },
-        data: { state: 'PERFORMED', perform_time: performTime },
+    let order: SettledOrder | null;
+    try {
+      order = await this.prisma.$transaction(async (tx) => {
+        // Conditional update: a parallel PerformTransaction for the same id performs it only once.
+        const { count } = await tx.paymeTransaction.updateMany({
+          where: { id: transaction.id, state: 'CREATED' },
+          data: { state: 'PERFORMED', perform_time: performTime },
+        });
+        if (count === 0) return null;
+        const paid = await this.orderPayment.markPaid(tx, transaction.order_id, PAYME_PROVIDER);
+        if (!paid) throw new OrderNotPendingError();
+        return paid;
       });
-      if (count === 0) return null;
-      const paid = await tx.order.update({
-        where: { id: transaction.order_id },
-        data: { status: 'PAID', provider: PAYME_PROVIDER, paid_at: new Date() },
-        select: { id: true, user_id: true, course_id: true, course: { select: { title: true } } },
-      });
-      await tx.enrollment.upsert({
-        where: { user_id_course_id: { user_id: paid.user_id, course_id: paid.course_id } },
-        create: { user_id: paid.user_id, course_id: paid.course_id, order_id: paid.id },
-        update: { order_id: paid.id },
-      });
-      return paid;
-    });
+    } catch (error) {
+      if (!(error instanceof OrderNotPendingError)) throw error;
+      // The order was paid another way (Click) while this transaction waited: no money moves.
+      await this.markCancelled(transaction, 'CANCELLED', PAYME_ORDER_PAID_ELSEWHERE_REASON);
+      throw PaymeError.cannotPerform('order is already paid');
+    }
 
     if (!order) {
       const current = await this.requireTransaction(transactionId);
@@ -217,12 +213,7 @@ export class PaymeService implements OnModuleInit {
     }
 
     this.logger.log(`Order ${order.id} paid through Payme (transaction ${transaction.transaction_id})`);
-    this.notifySafely(order.user_id, {
-      type: 'PAYMENT_SUCCEEDED',
-      title: "To'lov qabul qilindi",
-      body: `"${order.course.title}" kursi uchun to'lov qabul qilindi. Kurs ochildi.`,
-      data: { order_id: order.id, course_id: order.course_id },
-    });
+    this.orderPayment.notifyPaid(order);
     return { transaction: transaction.id, perform_time: Number(performTime), state: PAYME_STATE_CODES.PERFORMED };
   }
 
@@ -290,20 +281,20 @@ export class PaymeService implements OnModuleInit {
     const orderId = account?.[field];
     if (typeof orderId !== 'string' || !UUID_PATTERN.test(orderId)) throw PaymeError.orderNotFound(field);
 
-    const order = await this.prisma.order.findUnique({ where: { id: orderId }, select: orderSelect });
-    if (!order || order.status === 'CANCELLED' || order.status === 'REFUNDED') throw PaymeError.orderNotFound(field);
+    const order = await this.orderPayment.findOpenOrder(orderId);
+    if (!order) throw PaymeError.orderNotFound(field);
     return order;
   }
 
-  /** The order is unpaid and the student does not have the course yet (no double payment). */
+  /**
+   * The order is unpaid, the student does not have the course yet (no double payment) and, for
+   * an installment, every earlier month is paid.
+   */
   private async assertPayable(order: PayableOrder): Promise<void> {
     const field = this.config.accountField;
-    if (order.status !== 'PENDING') throw PaymeError.orderAlreadyPaid(field);
-    const enrollment = await this.prisma.enrollment.findUnique({
-      where: { user_id_course_id: { user_id: order.user_id, course_id: order.course_id } },
-      select: { id: true },
-    });
-    if (enrollment) throw PaymeError.orderAlreadyPaid(field);
+    const payability = await this.orderPayment.payability(order);
+    if (payability === 'paid') throw PaymeError.orderAlreadyPaid(field);
+    if (payability === 'blocked') throw PaymeError.orderNotFound(field);
   }
 
   /** Returns the amount in tiyin when it equals the order amount. */
@@ -360,25 +351,13 @@ export class PaymeService implements OnModuleInit {
         where: { id: transaction.id },
         data: { state, cancel_time: cancelTime, reason },
       });
-      if (!refund) return { updated, order: null };
-      const order = await tx.order.update({
-        where: { id: transaction.order_id },
-        data: { status: 'REFUNDED', cancelled_at: new Date() },
-        select: { id: true, user_id: true, course_id: true, course: { select: { title: true } } },
-      });
-      await tx.enrollment.deleteMany({ where: { order_id: order.id } });
+      const order = refund ? await this.orderPayment.markRefunded(tx, transaction.order_id) : null;
       return { updated, order };
     });
 
     if (result.order) {
-      const { order } = result;
-      this.logger.warn(`Order ${order.id} refunded through Payme (transaction ${transaction.transaction_id})`);
-      this.notifySafely(order.user_id, {
-        type: 'PAYMENT_REFUNDED',
-        title: "To'lov qaytarildi",
-        body: `"${order.course.title}" kursi uchun to'lov qaytarildi. Kursga kirish yopildi.`,
-        data: { order_id: order.id, course_id: order.course_id },
-      });
+      this.logger.warn(`Order ${result.order.id} refunded through Payme (transaction ${transaction.transaction_id})`);
+      this.orderPayment.notifyRefunded(result.order);
     }
     return result.updated;
   }
@@ -392,13 +371,6 @@ export class PaymeService implements OnModuleInit {
     const transaction = await this.findTransaction(transactionId);
     if (!transaction) throw PaymeError.transactionNotFound();
     return transaction;
-  }
-
-  /** Notification failures must never fail the Payme answer (the money has already moved). */
-  private notifySafely(userId: string, input: Parameters<NotificationsService['notify']>[1]): void {
-    this.notifications.notify([userId], input).catch((error: unknown) => {
-      this.logger.error(`Payment notification failed: ${error instanceof Error ? error.message : String(error)}`);
-    });
   }
 
   private createdView(transaction: PaymeTransaction): unknown {

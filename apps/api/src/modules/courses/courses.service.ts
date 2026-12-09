@@ -13,6 +13,7 @@ import type { UpdateCourseDto } from './dto/update-course.dto';
 import { isStaff } from '../auth/roles';
 import { moduleFileOrder } from '../course-modules/course-modules.service';
 import { UploadsService } from '../uploads/uploads.service';
+import { installmentOptions } from '../payments/installments.utils';
 
 export type { CourseRecord };
 
@@ -28,6 +29,7 @@ export function toCourseResponse(record: CourseRecord): Course {
     learning_outcomes: record.learning_outcomes ?? [],
     test_weight: record.test_weight,
     certificate_min_score: record.certificate_min_score,
+    installment_months: [...(record.installment_months ?? [])].sort((a, b) => a - b),
     is_published: record.is_published,
     created_at: record.created_at.toISOString(),
     updated_at: record.updated_at.toISOString(),
@@ -192,6 +194,7 @@ export class CoursesService extends BaseService<CourseRecord, CreateCourseDto, U
         (sum, module) => sum + module.lessons.reduce((acc, lesson) => acc + (lesson.video_duration ?? 0), 0),
         0,
       ),
+      installment_options: installmentOptions(Number(course.price), course.installment_months ?? []),
       modules,
     };
   }

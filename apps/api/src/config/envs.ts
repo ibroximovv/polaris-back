@@ -181,6 +181,28 @@ export interface Envs {
   PAYME_VAT_PERCENT: number;
   /** Optional unit classifier code of the receipt line. */
   PAYME_UNITS: number | undefined;
+
+  // Payments: Click Shop API (https://docs.click.uz/click-api-request/)
+  /** Service id from the Click merchant cabinet. Without it Click links are not offered. */
+  CLICK_SERVICE_ID: string | undefined;
+  /** Merchant id from the Click merchant cabinet. */
+  CLICK_MERCHANT_ID: string | undefined;
+  /** Secret key of the service; Prepare/Complete are signed with it (md5). Without it every request is refused. */
+  CLICK_SECRET_KEY: string | undefined;
+  /** Optional merchant user id for the checkout link. */
+  CLICK_MERCHANT_USER_ID: string | undefined;
+  /** Click checkout page. */
+  CLICK_CHECKOUT_URL: string;
+  /** Where Click sends the student back; defaults to PAYME_RETURN_URL. */
+  CLICK_RETURN_URL: string | undefined;
+
+  // Payments: installments (BE-07, BE-12, BE-13)
+  /** Days after the due date before an unpaid installment closes the course. */
+  INSTALLMENT_GRACE_DAYS: number;
+  /** Close the course while an installment is overdue (past the grace days). */
+  INSTALLMENT_LOCK_OVERDUE: boolean;
+  /** "Payment due soon" reminder this many days before the due date. */
+  INSTALLMENT_REMIND_DAYS: number;
 }
 
 const DURATION_UNITS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 };
@@ -412,6 +434,15 @@ export function parseEnvs(source: Source): Envs {
     PAYME_PACKAGE_CODE: env.optionalString('PAYME_PACKAGE_CODE'),
     PAYME_VAT_PERCENT: env.int('PAYME_VAT_PERCENT', 0, { min: 0, max: 100 }),
     PAYME_UNITS: env.optionalString('PAYME_UNITS') === undefined ? undefined : env.int('PAYME_UNITS', 0, { min: 1 }),
+    CLICK_SERVICE_ID: env.optionalString('CLICK_SERVICE_ID'),
+    CLICK_MERCHANT_ID: env.optionalString('CLICK_MERCHANT_ID'),
+    CLICK_SECRET_KEY: env.optionalString('CLICK_SECRET_KEY'),
+    CLICK_MERCHANT_USER_ID: env.optionalString('CLICK_MERCHANT_USER_ID'),
+    CLICK_CHECKOUT_URL: env.string('CLICK_CHECKOUT_URL', 'https://my.click.uz/services/pay'),
+    CLICK_RETURN_URL: env.optionalString('CLICK_RETURN_URL'),
+    INSTALLMENT_GRACE_DAYS: env.int('INSTALLMENT_GRACE_DAYS', 3, { min: 0, max: 60 }),
+    INSTALLMENT_LOCK_OVERDUE: env.bool('INSTALLMENT_LOCK_OVERDUE', true),
+    INSTALLMENT_REMIND_DAYS: env.int('INSTALLMENT_REMIND_DAYS', 3, { min: 0, max: 30 }),
   };
 
   if (envs.PUSH_PROVIDER === 'fcm' && (!envs.FCM_PROJECT_ID || !envs.FCM_CLIENT_EMAIL || !envs.FCM_PRIVATE_KEY)) {
@@ -427,6 +458,19 @@ export function parseEnvs(source: Source): Envs {
 
   if (envs.PAYME_IKPU_CODE !== undefined && envs.PAYME_PACKAGE_CODE === undefined) {
     env.errors.push('PAYME_PACKAGE_CODE is required when PAYME_IKPU_CODE is set (Payme rejects receipts without it)');
+  }
+  // `;` separates the checkout link parameters, so it cannot appear in the return URL.
+  if (envs.PAYME_RETURN_URL !== undefined && (!/^https?:\/\/[^/]+/.test(envs.PAYME_RETURN_URL) || envs.PAYME_RETURN_URL.includes(';'))) {
+    env.errors.push(`PAYME_RETURN_URL must be an absolute http(s) URL without ";", got "${envs.PAYME_RETURN_URL}"`);
+  }
+  if (envs.CLICK_SERVICE_ID !== undefined && (!envs.CLICK_MERCHANT_ID || !envs.CLICK_SECRET_KEY)) {
+    env.errors.push('CLICK_MERCHANT_ID and CLICK_SECRET_KEY are required when CLICK_SERVICE_ID is set');
+  }
+  if (!/^https?:\/\/\S+$/.test(envs.CLICK_CHECKOUT_URL)) {
+    env.errors.push(`CLICK_CHECKOUT_URL must be an absolute http(s) URL, got "${envs.CLICK_CHECKOUT_URL}"`);
+  }
+  if (envs.CLICK_RETURN_URL !== undefined && !/^https?:\/\/[^/]+/.test(envs.CLICK_RETURN_URL)) {
+    env.errors.push(`CLICK_RETURN_URL must be an absolute http(s) URL, got "${envs.CLICK_RETURN_URL}"`);
   }
   if (!/^https?:\/\/[^/]+$/.test(envs.PAYME_CHECKOUT_URL)) {
     env.errors.push(`PAYME_CHECKOUT_URL must be an origin like https://checkout.paycom.uz, got "${envs.PAYME_CHECKOUT_URL}"`);

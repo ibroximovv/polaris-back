@@ -7,7 +7,9 @@ export type NotificationType =
   | 'SUBMISSION_REVIEWED'
   | 'SUBMISSION_FAILED'
   | 'PAYMENT_SUCCEEDED'
-  | 'PAYMENT_REFUNDED';
+  | 'PAYMENT_REFUNDED'
+  | 'PAYMENT_DUE_SOON'
+  | 'PAYMENT_OVERDUE';
 
 export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   'SYSTEM',
@@ -17,6 +19,8 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   'SUBMISSION_FAILED',
   'PAYMENT_SUCCEEDED',
   'PAYMENT_REFUNDED',
+  'PAYMENT_DUE_SOON',
+  'PAYMENT_OVERDUE',
 ];
 
 export interface AppNotification {

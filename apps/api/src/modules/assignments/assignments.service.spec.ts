@@ -62,7 +62,7 @@ describe('AssignmentsService', () => {
   const uploads = { getAttachable: jest.fn(), assertOwner: jest.fn(), signedUrl: jest.fn(), deleteUploads: jest.fn() };
   const storage = { downloadToFile: jest.fn() };
   const ffmpeg = { createWorkDir: jest.fn(), cleanup: jest.fn(), probe: jest.fn() };
-  const progress = { assertCourseAccess: jest.fn() };
+  const progress = { assertCourseAccess: jest.fn(), assertCanStudy: jest.fn() };
   const certificates = { refresh: jest.fn() };
   const notifications = { notify: jest.fn() };
   const realtime = { toUser: jest.fn() };
@@ -125,6 +125,11 @@ describe('AssignmentsService', () => {
         attempts_left: 1,
         best_score: 70,
       });
+    });
+
+    it('stays closed for an unpaid course', async () => {
+      progress.assertCanStudy.mockRejectedValue(new ForbiddenException('Course #c1 is not paid'));
+      await expect(service.findForModule(student, 'm1')).rejects.toThrow('is not paid');
     });
 
     it('stays closed until every lesson is completed', async () => {

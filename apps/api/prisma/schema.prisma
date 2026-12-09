@@ -43,12 +43,13 @@ model User {
   audit_logs           AuditLog[]
   notifications        Notification[]
   push_devices         PushDevice[]
-  certificates         Certificate[]    @relation("CertificateOwner")
-  issued_certificates  Certificate[]    @relation("CertificateIssuer")
-  submissions          Submission[]     @relation("SubmissionOwner")
-  reviewed_submissions Submission[]     @relation("SubmissionReviewer")
+  certificates         Certificate[]     @relation("CertificateOwner")
+  issued_certificates  Certificate[]     @relation("CertificateIssuer")
+  submissions          Submission[]      @relation("SubmissionOwner")
+  reviewed_submissions Submission[]      @relation("SubmissionReviewer")
   orders               Order[]
   enrollments          Enrollment[]
+  installment_plans    InstallmentPlan[]
 
   @@map("users")
 }
@@ -113,15 +114,18 @@ model Course {
   test_weight           Int      @default(70)
   /// Final score (0-100) needed for a certificate.
   certificate_min_score Int      @default(60)
+  /// Month counts the price may be split into, e.g. [3, 6]; empty = full payment only.
+  installment_months    Int[]    @default([])
   /// Students only see published courses.
   is_published          Boolean  @default(false)
   created_at            DateTime @default(now())
   updated_at            DateTime @updatedAt
 
-  modules      CourseModule[]
-  certificates Certificate[]
-  orders       Order[]
-  enrollments  Enrollment[]
+  modules           CourseModule[]
+  certificates      Certificate[]
+  orders            Order[]
+  enrollments       Enrollment[]
+  installment_plans InstallmentPlan[]
 
   @@map("courses")
 }
@@ -491,6 +495,8 @@ enum NotificationType {
   SUBMISSION_FAILED
   PAYMENT_SUCCEEDED
   PAYMENT_REFUNDED
+  PAYMENT_DUE_SOON
+  PAYMENT_OVERDUE
 }
 
 model Notification {
@@ -692,27 +698,108 @@ enum OrderStatus {
 
 /// One purchase of a course. Payme refers to it by id (`account.order_id`).
 model Order {
-  id           String      @id @default(uuid()) @db.Uuid
-  user_id      String      @db.Uuid
-  course_id    String      @db.Uuid
+  id                  String      @id @default(uuid()) @db.Uuid
+  user_id             String      @db.Uuid
+  course_id           String      @db.Uuid
   /// UZS (so'm), copied from the course price when the order is created.
-  amount       Decimal     @db.Decimal(12, 2)
-  status       OrderStatus @default(PENDING)
-  /// Payment provider that paid the order, e.g. "payme".
-  provider     String?
-  paid_at      DateTime?
-  cancelled_at DateTime?
-  created_at   DateTime    @default(now())
-  updated_at   DateTime    @updatedAt
+  amount              Decimal     @db.Decimal(12, 2)
+  status              OrderStatus @default(PENDING)
+  /// Payment provider that paid the order: "payme", "click".
+  provider            String?
+  paid_at             DateTime?
+  cancelled_at        DateTime?
+  /// Installment plan this order is one month of; null for a full payment.
+  plan_id             String?     @db.Uuid
+  /// 1-based number of the installment in its plan.
+  installment_number  Int?
+  /// When the installment must be paid; null for a full payment.
+  due_date            DateTime?
+  /// "Due soon" reminder was sent (daily job, sent once).
+  due_reminded_at     DateTime?
+  /// "Overdue" reminder was sent (daily job, sent once).
+  overdue_notified_at DateTime?
+  created_at          DateTime    @default(now())
+  updated_at          DateTime    @updatedAt
 
   user               User               @relation(fields: [user_id], references: [id], onDelete: Restrict)
   course             Course             @relation(fields: [course_id], references: [id], onDelete: Restrict)
+  plan               InstallmentPlan?   @relation(fields: [plan_id], references: [id], onDelete: Restrict)
   payme_transactions PaymeTransaction[]
+  click_transactions ClickTransaction[]
   enrollment         Enrollment?
 
+  @@unique([plan_id, installment_number])
   @@index([user_id, course_id, status])
   @@index([status, created_at])
+  @@index([status, due_date])
   @@map("orders")
+}
+
+enum InstallmentPlanStatus {
+  /// Being paid month by month.
+  ACTIVE
+  /// Every installment is paid.
+  COMPLETED
+  /// Closed before the first payment, or after a refund.
+  CANCELLED
+}
+
+/// Paying a course in monthly parts (BE-07). Each month is its own order (invoice) with a due date;
+/// the first paid installment opens the course.
+model InstallmentPlan {
+  id           String                @id @default(uuid()) @db.Uuid
+  user_id      String                @db.Uuid
+  course_id    String                @db.Uuid
+  months       Int
+  /// UZS (so'm), the course price when the plan was made.
+  total_amount Decimal               @db.Decimal(12, 2)
+  status       InstallmentPlanStatus @default(ACTIVE)
+  completed_at DateTime?
+  cancelled_at DateTime?
+  created_at   DateTime              @default(now())
+  updated_at   DateTime              @updatedAt
+
+  user   User    @relation(fields: [user_id], references: [id], onDelete: Restrict)
+  course Course  @relation(fields: [course_id], references: [id], onDelete: Restrict)
+  orders Order[]
+
+  @@index([user_id, course_id, status])
+  @@index([status])
+  @@map("installment_plans")
+}
+
+/// Click Shop API transaction state.
+enum ClickTransactionState {
+  /// Prepare accepted, waiting for Complete.
+  PREPARED
+  /// Complete accepted: the order is paid.
+  COMPLETED
+  CANCELLED
+}
+
+/// Click Shop API journal (BE-08). The integer id is the merchant_prepare_id / merchant_confirm_id.
+model ClickTransaction {
+  id              Int                   @id @default(autoincrement())
+  /// Click's own transaction id (`click_trans_id`).
+  click_trans_id  BigInt                @unique
+  click_paydoc_id BigInt
+  order_id        String                @db.Uuid
+  /// UZS (so'm).
+  amount          Decimal               @db.Decimal(12, 2)
+  state           ClickTransactionState @default(PREPARED)
+  /// Error code Click sent with Complete (negative = the payment failed on Click's side).
+  error           Int?
+  sign_time       String
+  completed_at    DateTime?
+  cancelled_at    DateTime?
+  created_at      DateTime              @default(now())
+  updated_at      DateTime              @updatedAt
+
+  order Order @relation(fields: [order_id], references: [id], onDelete: Restrict)
+
+  @@index([order_id, state])
+  @@index([created_at])
+  @@map("click_transactions")
 }
 
 /// Payme transaction state; maps to the protocol codes 1, 2, -1, -2.

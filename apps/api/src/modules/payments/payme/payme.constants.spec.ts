@@ -19,7 +19,7 @@ describe('payme helpers', () => {
     });
     const [origin, encoded] = url.split('.uz/');
     expect(origin).toBe('https://test.paycom');
-    expect(Buffer.from(encoded, 'base64').toString('utf-8')).toBe('m=m1;ac.order_id=o1;a=50000;l=ru;c=https://site/back');
+    expect(Buffer.from(encoded, 'base64').toString('utf-8')).toBe('m=m1;ac.order_id=o1;a=50000;l=ru;c=https://site/back?order_id=o1');
   });
 
   it('leaves the return page out when not set', () => {
