@@ -5,6 +5,7 @@ import { envs } from '../../config/envs';
 import { QUEUES } from '../../jobs/queues';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CertificatesService } from '../certificates/certificates.service';
+import { PaymentRemindersService } from '../payments/payment-reminders.service';
 import { UploadsService } from '../uploads/uploads.service';
 import { MaintenanceService } from './maintenance.service';
 
@@ -20,6 +21,7 @@ describe('MaintenanceService', () => {
   };
   const uploads = { deleteUploads: jest.fn() };
   const certificates = { recalculateCourse: jest.fn() };
+  const reminders = { run: jest.fn() };
   let service: MaintenanceService;
 
   beforeEach(async () => {
@@ -32,6 +34,7 @@ describe('MaintenanceService', () => {
         { provide: PrismaService, useValue: prisma },
         { provide: UploadsService, useValue: uploads },
         { provide: CertificatesService, useValue: certificates },
+        { provide: PaymentRemindersService, useValue: reminders },
       ],
     }).compile();
     service = moduleRef.get(MaintenanceService);
@@ -58,7 +61,7 @@ describe('MaintenanceService', () => {
     await expect(service.enqueueNow()).rejects.toThrow(ServiceUnavailableException);
   });
 
-  it('runDaily cleans up and sweeps certificates', async () => {
+  it('runDaily cleans up, sweeps certificates and sends payment reminders', async () => {
     const now = new Date('2026-06-01T03:00:00.000Z');
     prisma.otpCode.deleteMany.mockResolvedValue({ count: 4 });
     prisma.upload.findMany.mockResolvedValue([{ id: 'up1' }]);
@@ -67,6 +70,7 @@ describe('MaintenanceService', () => {
     prisma.course.findMany.mockResolvedValue([{ id: 'c1' }, { id: 'c2' }]);
     prisma.certificate.count.mockResolvedValueOnce(1).mockResolvedValueOnce(3);
     certificates.recalculateCourse.mockResolvedValue({ checked: 5, eligible: 2 });
+    reminders.run.mockResolvedValue({ due_soon: 2, overdue: 1 });
 
     await expect(service.runDaily(now)).resolves.toEqual({
       expired_otp_codes: 4,
@@ -75,7 +79,10 @@ describe('MaintenanceService', () => {
       courses_checked: 2,
       students_checked: 10,
       newly_eligible: 2,
+      payment_reminders_due_soon: 2,
+      payment_reminders_overdue: 1,
     });
+    expect(reminders.run).toHaveBeenCalledWith(now);
     expect(prisma.otpCode.deleteMany).toHaveBeenCalledWith({ where: { expires_at: { lt: now } } });
     expect(prisma.upload.findMany.mock.calls[0][0].where.created_at.lt).toEqual(
       new Date(now.getTime() - envs.PENDING_UPLOAD_TTL * 1000),

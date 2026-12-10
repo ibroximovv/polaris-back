@@ -314,7 +314,7 @@ export class AssignmentsService {
     }
   }
 
-  /** Students: the course must be visible and every lesson of the module completed. */
+  /** Students: the course must be visible and paid, and every lesson of the module completed. */
   private async assertOpen(user: AuthUser, moduleId: string): Promise<void> {
     if (isStaff(user.role)) return;
     const module = await this.prisma.courseModule.findUnique({
@@ -323,6 +323,7 @@ export class AssignmentsService {
     });
     if (!module) throw new NotFoundException(`Module #${moduleId} not found`);
     await this.progress.assertCourseAccess(user, module.course_id);
+    await this.progress.assertCanStudy(user, module.course_id);
     const lessonIds = module.lessons.map((lesson) => lesson.id);
     if (lessonIds.length === 0) return;
     const completed = await this.prisma.lessonProgress.count({

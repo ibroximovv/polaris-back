@@ -12,6 +12,7 @@ import { LessonsModule } from '../modules/lessons/lessons.module';
 import { MaintenanceModule } from '../modules/maintenance/maintenance.module';
 import { NotificationsModule } from '../modules/notifications/notifications.module';
 import { PagesModule } from '../modules/pages/pages.module';
+import { PaymentsModule } from '../modules/payments/payments.module';
 import { ProgressModule } from '../modules/progress/progress.module';
 import { ReportsModule } from '../modules/reports/reports.module';
 import { UploadsModule } from '../modules/uploads/uploads.module';
@@ -53,6 +54,7 @@ export const appRoutes: Routes = [
       { path: 'certificates', module: CertificatesModule },
       { path: 'maintenance', module: MaintenanceModule },
       { path: 'reports', module: ReportsModule },
+      { path: 'payments', module: PaymentsModule },
     ],
   },
 ];

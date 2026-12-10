@@ -33,6 +33,21 @@ export interface DashboardStats {
     eligible: number;
     issued: number;
   };
+  /** Sales and debts (UZS, so'm). */
+  payments: {
+    /** Sum of paid orders (full payments and installments). */
+    revenue_total: number;
+    revenue_30d: number;
+    paid_orders_30d: number;
+    /** Unpaid full orders and unpaid installments already due. */
+    pending_orders: number;
+    active_installment_plans: number;
+    /** Unpaid installments past their due date. */
+    overdue_installments: number;
+    overdue_amount: number;
+    /** Students with at least one overdue installment. */
+    debtors: number;
+  };
   /** Registrations per day, last 30 days (oldest first). */
   registrations_30d: DailyCount[];
 }

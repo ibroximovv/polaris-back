@@ -8,6 +8,7 @@ import type {
   PublicCourseModule,
 } from '@nestjs-template/types';
 import { TestSummaryDto } from '../../lessons/dto/lesson-response.dto';
+import { InstallmentOptionDto } from '../../payments/dto/payment.dto';
 import { MediaFileDto } from '../../course-modules/dto/course-module-response.dto';
 
 export class CourseDto implements Course {
@@ -27,6 +28,8 @@ export class CourseDto implements Course {
   test_weight!: number;
   @ApiProperty({ description: 'Final score needed for a certificate, 0-100' })
   certificate_min_score!: number;
+  @ApiProperty({ type: [Number], description: 'Month counts the price may be split into; empty = full payment only' })
+  installment_months!: number[];
   @ApiProperty() is_published!: boolean;
   @ApiProperty({ format: 'date-time' }) created_at!: string;
   @ApiProperty({ format: 'date-time' }) updated_at!: string;
@@ -89,6 +92,8 @@ export class PublicCourseDetailDto extends CourseDto implements PublicCourseDeta
   @ApiProperty() lessons_count!: number;
   @ApiProperty({ description: 'Sum of lesson video durations, seconds' })
   total_video_seconds!: number;
+  @ApiProperty({ type: [InstallmentOptionDto], description: 'Payment in parts (price block)' })
+  installment_options!: InstallmentOptionDto[];
   @ApiProperty({ type: [PublicCourseModuleDto] })
   modules!: PublicCourseModuleDto[];
 }

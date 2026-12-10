@@ -31,7 +31,7 @@ apps/
     src/generated/prisma  `prisma generate` natijasi (gitignore'da, qo'lda tahrirlanmaydi)
     prisma/schema.prisma  Prisma schema, prisma/migrations/ migratsiyalar
     prisma.config.ts      Prisma CLI config (.env ni o'zi yuklaydi)
-    src/app/              app.module.ts (root) + shablondan qolgan namuna (todos, health)
+    src/app/              app.module.ts (root), health
     src/modules/<feature> domen modullari shu yerda yaratiladi (qarang: .claude/rules/nestjs-architecture.md)
     tsdown.config.mts     build (oxc/rolldown) -> dist/apps/api/main.cjs
     Dockerfile            multi-stage: builder, migrate (prisma migrate deploy), runner (ffmpeg bilan)
@@ -64,8 +64,8 @@ packages/
 | `notifications` | tayyor | ilova ichidagi xabarlar + socket (`notification:new`) + push (FCM), qurilmalar, admin xabari |
 | `audit-logs` | tayyor | staff'ning har bir o'zgarishi global interceptor orqali yoziladi; ko'rish faqat SUPER_ADMIN |
 | `reports` | tayyor | admin dashboard, `students.xlsx` eksport (exceljs). To'lov ko'rsatkichlari to'lov blokida |
+| `payments` | tayyor (Payme, Click, bo'lib to'lash) | buyurtma (`orders`), bo'lib to'lash (`installment_plans`, har oy alohida order `due_date` bilan, kursda `installment_months`), checkout `POST /payments/checkout` (`months`, `provider`), navbatdagi oy `POST /payments/orders/:id/pay`. Payme webhook `POST /payments/payme`, Click `POST /payments/click/prepare|complete` (md5 sign). Umumiy hisob `OrderPaymentService` (markPaid/markRefunded). Kirish: `CourseAccessService` (`access/`, alohida `CourseAccessModule`) progress/assignments'da 403 beradi, muddati o'tgan oyda yopadi (`INSTALLMENT_*`). Eslatmalar `PaymentRemindersService` kunlik cron'da. Admin test buyurtmasi `POST /payments/orders`. Qo'lda to'lov/chegirma (BE-40) yo'q |
 | `maintenance` | tayyor | kunlik cron (MAINTENANCE queue): eski OTP/upload'larni tozalash, osilgan topshiriqlarni qayta navbatga qo'yish, sertifikatlarni qayta tekshirish |
-| `todos` | namuna | shablondan qolgan, domen emas, keyin o'chiriladi |
 
 Yangi modul qo'shilganda shu jadval yangilanadi.
 
@@ -101,7 +101,7 @@ Vazifalarni **Nx orqali** ishga tushiring (`npx nx ...`). Nx kesh va bog'liqlikl
 | Dev server | `npx nx run api:serve` | `cd apps/api && npx tsdown --watch` + `node --watch dist/apps/api/main.cjs` |
 | Build | `npx nx run api:build` | `cd apps/api && npx tsdown` |
 | Unit test | `npx nx run api:test` | `npx jest -c apps/api/jest.config.cts --forceExit` |
-| Bitta test fayl | `npx nx run api:test -- todos` | `npx jest -c apps/api/jest.config.cts todos` |
+| Bitta test fayl | `npx nx run api:test -- faqs` | `npx jest -c apps/api/jest.config.cts faqs` |
 | Lint | `npx nx run-many -t lint` | `npx eslint apps/api/src packages/types/src` |
 | Typecheck | *(Nx target yo'q)* | `npx tsc -p apps/api/tsconfig.app.json --noEmit` va `npx tsc -p apps/api/tsconfig.spec.json --noEmit` |
 | e2e | `npx nx run api-e2e:e2e` | server ishlab turishi kerak |

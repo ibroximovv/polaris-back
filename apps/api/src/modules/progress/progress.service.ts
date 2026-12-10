@@ -23,6 +23,7 @@ import type {
 import { PrismaService } from '../../prisma/prisma.service';
 import { RealtimeService } from '../../realtime/realtime.service';
 import type { AuthUser } from '../auth/auth.types';
+import { CourseAccessService } from '../payments/access/course-access.service';
 import type { RecordWatchDto } from './dto/record-watch.dto';
 import {
   buildCourseProgress,
@@ -97,6 +98,7 @@ export class ProgressService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeService,
+    private readonly courseAccess: CourseAccessService,
   ) {}
 
   /** Course outline in learning order: modules by position, lessons by position, module tests. */
@@ -131,9 +133,13 @@ export class ProgressService {
     };
   }
 
-  /** Same as getLessonContext, but a student gets 403 for a locked lesson. Admins may open any lesson. */
+  /**
+   * Same as getLessonContext, but a student gets 403 for an unpaid course (or an overdue
+   * installment) and for a locked lesson. Admins may open any lesson.
+   */
   async assertLessonOpen(user: AuthUser, lessonId: string): Promise<LessonContext> {
     const context = await this.getLessonContext(user, lessonId);
+    await this.courseAccess.assertCanStudy(user, context.course_id);
     if (context.status === 'locked' && !isAdmin(user)) {
       throw new ForbiddenException(`Lesson #${lessonId} is locked. Complete the previous lessons first`);
     }
@@ -163,9 +169,10 @@ export class ProgressService {
     };
   }
 
-  /** A student may open a module test only after every lesson of the module (and every earlier step) is done. */
+  /** A student may open a module test only after paying and doing every lesson of the module (and every earlier step). */
   async assertModuleTestOpen(user: AuthUser, moduleId: string): Promise<ModuleTestContext> {
     const context = await this.getModuleTestContext(user, moduleId);
+    await this.courseAccess.assertCanStudy(user, context.course_id);
     if (context.status === 'locked' && !isAdmin(user)) {
       throw new ForbiddenException(`The test of module #${moduleId} is locked. Complete every lesson of the module first`);
     }
@@ -297,6 +304,11 @@ export class ProgressService {
     };
     this.realtime.toCourseAdmins(courseId, LEARNING_WS_EVENTS.STUDENT_PROGRESS, adminEvent);
     return progress;
+  }
+
+  /** 403 for a student who has not paid the course or has an overdue installment (BE-15). */
+  assertCanStudy(user: AuthUser, courseId: string): Promise<void> {
+    return this.courseAccess.assertCanStudy(user, courseId);
   }
 
   /** 404 for an unknown or hidden (unpublished, for students) course, or an unknown user. */

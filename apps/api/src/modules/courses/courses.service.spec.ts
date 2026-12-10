@@ -18,6 +18,7 @@ const record: CourseRecord = {
   learning_outcomes: ['Lead a city tour'],
   test_weight: 70,
   certificate_min_score: 60,
+  installment_months: [6, 3],
   is_published: true,
   created_at: date,
   updated_at: date,
@@ -57,6 +58,7 @@ describe('CoursesService', () => {
     expect(toCourseResponse(record)).toMatchObject({
       id: 'c1',
       price: 1500000.5,
+      installment_months: [3, 6],
       created_at: date.toISOString(),
     });
   });
@@ -250,6 +252,8 @@ describe('CoursesService', () => {
         lessons_count: 3,
         total_video_seconds: 420,
       });
+      expect(result.installment_options.map((option) => option.months)).toEqual([3, 6]);
+      expect(result.installment_options[0]).toEqual({ months: 3, first_amount: 500000.5, monthly_amount: 500000, total: 1500000.5 });
       expect(result.modules[0]).toMatchObject({
         lessons_count: 2,
         has_test: true,

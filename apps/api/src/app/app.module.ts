@@ -11,16 +11,13 @@ import { AppRouterModule } from '../router';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { HealthController } from './health.controller';
-import { TodosController } from './todos.controller';
-import { TodosService } from './todos.service';
 
 @Module({
   // Feature modules are registered in src/router/index.ts, not here.
   imports: [ThrottlerModule.forRoot(throttlerOptions()), PrismaModule, JobsModule, AppRouterModule],
-  controllers: [AppController, HealthController, TodosController],
+  controllers: [AppController, HealthController],
   providers: [
     AppService,
-    TodosService,
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     { provide: APP_GUARD, useClass: AppThrottlerGuard },
   ],

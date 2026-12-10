@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsInt,
@@ -15,6 +16,8 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+
+import { MAX_INSTALLMENT_MONTHS, MIN_INSTALLMENT_MONTHS } from '../../payments/installments.utils';
 
 /** Lowercase latin letters, digits and single dashes: "gid-tayyorlash". */
 export const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -113,6 +116,21 @@ export class CreateCourseDto {
   @Min(0)
   @Max(100)
   certificate_min_score?: number;
+
+  @ApiPropertyOptional({
+    type: [Number],
+    default: [],
+    example: [3, 6],
+    description: `Month counts the price may be split into (${MIN_INSTALLMENT_MONTHS}-${MAX_INSTALLMENT_MONTHS}); empty = full payment only`,
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(12)
+  @ArrayUnique()
+  @IsInt({ each: true })
+  @Min(MIN_INSTALLMENT_MONTHS, { each: true })
+  @Max(MAX_INSTALLMENT_MONTHS, { each: true })
+  installment_months?: number[];
 
   @ApiPropertyOptional({ default: false })
   @IsOptional()

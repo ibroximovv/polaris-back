@@ -90,7 +90,36 @@ export class ReportsService {
       },
       assignments: { pending_review: pendingReview, processing, reviewed_7d: reviewed7 },
       certificates: { eligible, issued },
+      payments: await this.paymentStats(now, since30),
       registrations_30d: fillDays(registrations, 30, now, envs.CRON_TIMEZONE),
+    };
+  }
+
+  /** Sales and debts (BE-38): paid orders, unpaid ones, overdue installments. */
+  private async paymentStats(now: Date, since30: Date): Promise<DashboardStats['payments']> {
+    const overdue = { status: 'PENDING', due_date: { lt: now }, plan: { status: 'ACTIVE' } } as const;
+    const [revenueTotal, revenue30, pending, activePlans, overdueSum, debtors] = await Promise.all([
+      this.prisma.order.aggregate({ where: { status: 'PAID' }, _sum: { amount: true } }),
+      this.prisma.order.aggregate({ where: { status: 'PAID', paid_at: { gte: since30 } }, _sum: { amount: true }, _count: true }),
+      this.prisma.order.count({
+        where: {
+          status: 'PENDING',
+          OR: [{ plan_id: null }, { plan: { status: 'ACTIVE' }, due_date: { lte: now } }],
+        },
+      }),
+      this.prisma.installmentPlan.count({ where: { status: 'ACTIVE' } }),
+      this.prisma.order.aggregate({ where: overdue, _sum: { amount: true }, _count: true }),
+      this.prisma.order.findMany({ where: overdue, distinct: ['user_id'], select: { user_id: true } }),
+    ]);
+    return {
+      revenue_total: Number(revenueTotal._sum.amount ?? 0),
+      revenue_30d: Number(revenue30._sum.amount ?? 0),
+      paid_orders_30d: revenue30._count,
+      pending_orders: pending,
+      active_installment_plans: activePlans,
+      overdue_installments: overdueSum._count,
+      overdue_amount: Number(overdueSum._sum.amount ?? 0),
+      debtors: debtors.length,
     };
   }
 

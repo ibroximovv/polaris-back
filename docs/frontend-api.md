@@ -25,7 +25,7 @@ Mundarija:
 
 | | |
 | - | - |
-| Base URL | `https://api.polaris.uz/api/v1` (lokal: `http://localhost:3000/api/v1`) |
+| Base URL | `https://back.polarisguide.uz/api/v1` (lokal: `http://localhost:3000/api/v1`) |
 | Swagger (faqat dev) | `http://localhost:3000/api/docs` |
 | Format | JSON, maydon nomlari **snake_case** (`full_name`, `created_at`) |
 | Sana | ISO 8601 UTC: `"2026-12-01T09:30:00.000Z"` |
@@ -147,7 +147,7 @@ Xatolar: `409` (telefon yoki email band), `400` (validatsiya).
 ```ts
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 
-export const api = axios.create({ baseURL: import.meta.env.VITE_API_URL }); // https://api.polaris.uz/api/v1
+export const api = axios.create({ baseURL: import.meta.env.VITE_API_URL }); // https://back.polarisguide.uz/api/v1
 
 const tokens = {
   get access() { return localStorage.getItem('access_token'); },
@@ -367,6 +367,7 @@ GET /lessons/{lessonId}
 ```
 
 - Qulflangan dars `403` qaytaradi: foydalanuvchini kurs sahifasiga qaytaring.
+- Kurs to'lanmagan yoki bo'lib to'lashda oy muddati o'tgan bo'lsa ham `403` (dars, video, materiallar, testlar, vazifa). Sababini `GET /payments/courses/:id/access` dagi `reason` dan oling: [payments-frontend.md](payments-frontend.md#6-darslar-yopilishi-403).
 - `url` havolalar **muddatli** (`url_expires_at`, odatda 3 soat). Sahifa uzoq ochiq tursa, darsni qayta so'rab yangi havola oling.
 - `FILE` materiallar asl nomi bilan yuklab olinadi, `IMAGE` brauzerda ochiladi.
 
@@ -395,7 +396,7 @@ export function attachVideo(el: HTMLVideoElement, video: LessonVideo, apiOrigin:
         if (url.startsWith(apiOrigin)) xhr.setRequestHeader('Authorization', `Bearer ${accessToken}`);
       },
     });
-    hls.loadSource(`${apiOrigin}${video.hls_url}`); // apiOrigin = "https://api.polaris.uz"
+    hls.loadSource(`${apiOrigin}${video.hls_url}`); // apiOrigin = "https://back.polarisguide.uz"
     hls.attachMedia(el);
     return () => hls.destroy();
   }
@@ -453,7 +454,7 @@ Bitta ulanish: namespace `/learning`, avtorizatsiya access token bilan.
 ```ts
 import { io } from 'socket.io-client';
 
-export const socket = io('https://api.polaris.uz/learning', {
+export const socket = io('https://back.polarisguide.uz/learning', {
   auth: (cb) => cb({ token: localStorage.getItem('access_token') }), // har qayta ulanishda yangi token
   transports: ['websocket'],
 });
@@ -887,7 +888,7 @@ Admin oddiy admin yoki super-admin hisobini tahrirlay olmaydi (`403`), o'z rolin
 Fayllar (rasm, video, pdf...) avval `POST /uploads` orqali yuklanadi (8-bo'lim), keyin bu yerga `upload_id` bilan beriladi.
 
 ```http
-POST   /courses        { title, slug?, subtitle?, description?, cover_url?, price?, learning_outcomes?: string[], test_weight?, certificate_min_score?, is_published? }
+POST   /courses        { title, slug?, subtitle?, description?, cover_url?, price?, installment_months?: number[], learning_outcomes?: string[], test_weight?, certificate_min_score?, is_published? }
 PATCH  /courses/{id}
 DELETE /courses/{id}
 
@@ -900,7 +901,8 @@ PATCH  /lessons/{id}   { title?, description?, content?, position?, video?, imag
 DELETE /lessons/{id}
 ```
 
-- `price`: so'mda (UZS), `0` = bepul. Payme integratsiyasi shu maydondan foydalanadi.
+- `price`: so'mda (UZS), `0` = bepul. Payme va Click shu maydondan foydalanadi.
+- `installment_months`: bo'lib to'lash uchun ruxsat etilgan oylar soni, masalan `[3, 6]` (2–24). `[]` = faqat to'liq to'lov.
 - Modul: `image_upload_id` majburiy (rasm bo'lishi shart, aks holda `415`), `file_upload_ids` ixtiyoriy. Javobda `image` va `files` imzolangan havolalar bilan keladi.
 - Tahrirlashda (`PATCH`) ro'yxatlar **to'liq yangi ro'yxat**: ro'yxatda qolganlar saqlanadi, chiqarib tashlanganlar fayli bilan o'chiriladi, yangilari qo'shiladi, tartib ro'yxat tartibida. Maydon yuborilmasa o'zgarmaydi, `[]` hammasini o'chiradi. Yangi `image_upload_id` eski rasmni almashtiradi.
 - Tartibni sudrab o'zgartirish: har elementga `PATCH` bilan yangi `position` yuboriladi.
@@ -1019,7 +1021,7 @@ Audit log yozuvi: `{ actor: { full_name, phone }, action: "PATCH /api/v1/courses
 | --- | ------ | -------------------- |
 | `400` | noto'g'ri ma'lumot (validatsiya), noto'g'ri SMS kod | `message` ni forma ostida ko'rsatish |
 | `401` | token yo'q yoki muddati o'tgan | refresh (2-bo'lim), bo'lmasa login sahifasi |
-| `403` | ruxsat yo'q, dars yoki vazifa qulflangan, urinishlar tugagan, hisob bloklangan | "Ruxsat yo'q" yoki qulf holati |
+| `403` | ruxsat yo'q, dars yoki vazifa qulflangan, kurs to'lanmagan yoki oy to'lovi kechikkan, urinishlar tugagan, hisob bloklangan | "Ruxsat yo'q" yoki qulf holati |
 | `404` | topilmadi (yoki o'quvchiga ko'rinmaydi) | 404 sahifa |
 | `409` | band (telefon, email, slug), fayl allaqachon bog'langan | `message` ni ko'rsatish |
 | `413` | fayl juda katta | "Fayl hajmi ... MB dan oshmasin" |
