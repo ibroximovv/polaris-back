@@ -248,6 +248,17 @@ add_header Access-Control-Expose-Headers ETag always;
 
 ## 8. Birinchi super-admin
 
+Eng oson yo'l: seed script'i. U repo ildizidan ishga tushiriladi, `DATABASE_URL` ni `.env` dan (yoki `ENV_FILE` dan) oladi. Parol so'ralganda ekranda ko'rinmaydi.
+
+```bash
+SEED_ADMIN_PHONE=+998901234567 SEED_ADMIN_FULL_NAME="Ism Familiya" node scripts/seed-admin.mjs
+```
+
+- Bu raqamli foydalanuvchi bo'lmasa, `SUPER_ADMIN` sifatida yaratiladi. Bor bo'lsa, `SUPER_ADMIN` qilinadi, faollashtiriladi va paroli yangilanadi (eski sessiyalar chiqib ketadi).
+- Ixtiyoriy: `SEED_ADMIN_PASSWORD` (so'ramaslik uchun), `SEED_ADMIN_ROLE=ADMIN`.
+- Script `pg` va `argon2` ni ishlatadi, ya'ni `npm install` qilingan papkada ishlaydi.
+Qo'lda yo'l:
+
 1. Saytda (yoki `POST /api/v1/auth/register` bilan) oddiy ro'yxatdan o'ting.
 2. Uni super-admin qiling:
 
