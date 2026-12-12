@@ -207,7 +207,9 @@ Payme serveri API'ga to'g'ridan-to'g'ri so'rov yuboradi (JSON-RPC, Basic auth). 
 | Hisob maydoni (account) | nomi `order_id` (= `PAYME_ACCOUNT_FIELD`), turi: matn (UUID, 36 belgi) |
 | Kalit | test kalit (sandbox uchun) yoki production kalit, `PAYME_KEY` ga yoziladi |
 
-**2. `.env.production`** da `PAYME_MERCHANT_ID`, `PAYME_KEY` (test kalit), `PAYME_CHECKOUT_URL=https://test.paycom.uz`, `PAYME_RETURN_URL` (frontend'dagi natija sahifasi, backend unga `?order_id=<id>` qo'shadi). Keyin `api` ni qayta ishga tushiring.
+**2. `.env.production`** da `PAYME_MERCHANT_ID`, `PAYME_KEY` (test kalit), `PAYME_CHECKOUT_URL=https://checkout.test.paycom.uz`, `PAYME_RETURN_URL` (frontend'dagi natija sahifasi, backend unga `?order_id=<id>` qo'shadi). Keyin `api` ni qayta ishga tushiring.
+
+> Ikki xil test manzil bor: `checkout.test.paycom.uz` test **to'lov sahifasi** (`PAYME_CHECKOUT_URL`), `test.paycom.uz` esa **sandbox test'lari** (u yerda merchant ID kiritib, `CheckPerformTransaction`, `CreateTransaction`... stsenariylarini ishga tushirasiz). `PAYME_CHECKOUT_URL=https://test.paycom.uz` bo'lsa, to'lov havolasi sandbox bosh sahifasini ochadi.
 
 Endpoint ishlayotganini tekshirish (kalitsiz so'rov HTTP 200 va `-32504` xato qaytarishi kerak):
 

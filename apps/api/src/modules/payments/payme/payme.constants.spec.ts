@@ -14,11 +14,11 @@ describe('payme helpers', () => {
       orderId: 'o1',
       amountInSom: 500,
       lang: 'ru',
-      checkoutUrl: 'https://test.paycom.uz/',
+      checkoutUrl: 'https://checkout.test.paycom.uz/',
       returnUrl: 'https://site/back',
     });
     const [origin, encoded] = url.split('.uz/');
-    expect(origin).toBe('https://test.paycom');
+    expect(origin).toBe('https://checkout.test.paycom');
     expect(Buffer.from(encoded, 'base64').toString('utf-8')).toBe('m=m1;ac.order_id=o1;a=50000;l=ru;c=https://site/back?order_id=o1');
   });
 

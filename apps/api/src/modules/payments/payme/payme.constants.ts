@@ -81,7 +81,7 @@ export interface PaymeCheckoutLinkParams {
   /** UZS (so'm); converted to tiyin here. */
   amountInSom: number;
   lang: string;
-  /** https://test.paycom.uz or https://checkout.paycom.uz */
+  /** https://checkout.test.paycom.uz or https://checkout.paycom.uz */
   checkoutUrl: string;
   /** Return page after payment (`c=`); `order_id=<id>` is appended. Omitted when empty. */
   returnUrl?: string;

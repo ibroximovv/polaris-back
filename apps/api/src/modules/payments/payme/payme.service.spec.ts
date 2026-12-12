@@ -70,7 +70,7 @@ describe('PaymeService', () => {
     merchantId: 'merchant-1',
     key: KEY,
     accountField: 'order_id',
-    checkoutUrl: 'https://test.paycom.uz',
+    checkoutUrl: 'https://checkout.test.paycom.uz',
     returnUrl: undefined,
     fiscal: null,
   };

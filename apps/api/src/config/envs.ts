@@ -169,7 +169,7 @@ export interface Envs {
   PAYME_KEY: string | undefined;
   /** Name of the `account` field set up for the cash register. */
   PAYME_ACCOUNT_FIELD: string;
-  /** Checkout origin: https://test.paycom.uz (sandbox) or https://checkout.paycom.uz (production). */
+  /** Checkout origin: https://checkout.test.paycom.uz (sandbox) or https://checkout.paycom.uz (production). */
   PAYME_CHECKOUT_URL: string;
   /** Where Payme sends the student back after paying (`c=` parameter). */
   PAYME_RETURN_URL: string | undefined;
@@ -428,7 +428,7 @@ export function parseEnvs(source: Source): Envs {
     PAYME_MERCHANT_ID: env.optionalString('PAYME_MERCHANT_ID'),
     PAYME_KEY: env.optionalString('PAYME_KEY'),
     PAYME_ACCOUNT_FIELD: env.string('PAYME_ACCOUNT_FIELD', 'order_id'),
-    PAYME_CHECKOUT_URL: env.string('PAYME_CHECKOUT_URL', 'https://test.paycom.uz').replace(/\/+$/, ''),
+    PAYME_CHECKOUT_URL: env.string('PAYME_CHECKOUT_URL', 'https://checkout.test.paycom.uz').replace(/\/+$/, ''),
     PAYME_RETURN_URL: env.optionalString('PAYME_RETURN_URL'),
     PAYME_IKPU_CODE: env.optionalString('PAYME_IKPU_CODE'),
     PAYME_PACKAGE_CODE: env.optionalString('PAYME_PACKAGE_CODE'),

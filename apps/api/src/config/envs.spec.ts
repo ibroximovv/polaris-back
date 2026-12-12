@@ -110,7 +110,7 @@ describe('parseEnvs', () => {
 
   it('defaults Payme to the sandbox and validates its settings', () => {
     const envs = parseEnvs(required);
-    expect(envs.PAYME_CHECKOUT_URL).toBe('https://test.paycom.uz');
+    expect(envs.PAYME_CHECKOUT_URL).toBe('https://checkout.test.paycom.uz');
     expect(envs.PAYME_ACCOUNT_FIELD).toBe('order_id');
     expect(envs.PAYME_KEY).toBeUndefined();
     expect(envs.PAYME_UNITS).toBeUndefined();
