@@ -397,7 +397,7 @@ export const formatSom = (amount: number): string =>
 
 ## 10. Test qilish (sandbox)
 
-- Dev va staging serverlarda Payme **test kassasi** (`test.paycom.uz`) ishlaydi: haqiqiy pul yechilmaydi. Click'ning test rejimi Click kabinetida beriladi.
+- Dev va staging serverlarda Payme **test kassasi** (`checkout.test.paycom.uz`) ishlaydi: haqiqiy pul yechilmaydi. Click'ning test rejimi Click kabinetida beriladi.
 - Kurs narxi `0` dan katta bo'lishi kerak, bo'lib to'lash uchun `installment_months` to'ldiriladi.
 - Tekshirish: kurs sahifasi → "Sotib olish" (3 oy) → to'lov sahifasi → return sahifasi `PAID` → `access.reason: "paid"` → darslar ochiq → "To'lovlarim" da 1-oy to'langan, 2-oy kutilmoqda → "Navbatdagi oyni to'lash".
 - Muddat o'tishini sinash uchun backend'chilardan bazada `due_date` ni orqaga surishni so'rang.

@@ -57,7 +57,7 @@ export class PaymeService implements OnModuleInit {
       this.logger.warn(`Payme is not configured (${missing.map(([key]) => key).join(', ')}); payments will not work`);
     }
     if (this.config.checkoutUrl.includes('test.paycom.uz')) {
-      this.logger.warn('Payme sandbox checkout (test.paycom.uz) is in use: no real money is charged');
+      this.logger.warn('Payme sandbox checkout (checkout.test.paycom.uz) is in use: no real money is charged');
     }
   }
 
