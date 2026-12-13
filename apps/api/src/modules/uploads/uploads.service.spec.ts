@@ -35,6 +35,7 @@ const owners = (video: boolean, material = false) => ({
   submission: null,
   course_module_image: null,
   course_module_file: null,
+  course_cover: null,
 });
 
 describe('UploadsService', () => {

@@ -360,10 +360,12 @@ describe('ProgressService', () => {
 
   describe('getCourseProgress', () => {
     it("returns the viewer's own progress with module tests", async () => {
+      prisma.user.findUnique.mockResolvedValue({ id: 'u1', full_name: 'Aziz', phone: '+998901234567' });
       const result = await service.getCourseProgress(student, 'c1');
       expect(result).toMatchObject({
         course_id: 'c1',
         user_id: 'u1',
+        user: { id: 'u1', full_name: 'Aziz', phone: '+998901234567' },
         total_modules: 2,
         total_lessons: 3,
         current_lesson_id: 'l1',
@@ -373,9 +375,14 @@ describe('ProgressService', () => {
       expect(result.modules[0].test).toMatchObject({ test_id: 'mt1', status: 'locked' });
     });
 
-    it("lets an admin read another user's progress", async () => {
-      prisma.user.findUnique.mockResolvedValue({ id: 'u2' });
-      await expect(service.getCourseProgress(admin, 'c1', 'u2')).resolves.toMatchObject({ user_id: 'u2' });
+    it("lets an admin read another user's progress, with the student's name and phone", async () => {
+      const ref = { id: 'u2', full_name: 'Dilnoza', phone: '+998907654321' };
+      prisma.user.findUnique.mockResolvedValue(ref);
+      await expect(service.getCourseProgress(admin, 'c1', 'u2')).resolves.toMatchObject({ user_id: 'u2', user: ref });
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: 'u2' },
+        select: { id: true, full_name: true, phone: true },
+      });
       expect(prisma.lessonProgress.findMany).toHaveBeenCalledWith({
         where: { user_id: 'u2', lesson: { module: { course_id: 'c1' } } },
       });
@@ -385,6 +392,7 @@ describe('ProgressService', () => {
     it('throws NotFoundException for an unknown user or a hidden course', async () => {
       prisma.user.findUnique.mockResolvedValue(null);
       await expect(service.getCourseProgress(admin, 'c1', 'nope')).rejects.toThrow(new NotFoundException('User #nope not found'));
+      await expect(service.getCourseProgress(student, 'c1')).rejects.toThrow(new NotFoundException('User #u1 not found'));
       prisma.course.findUnique.mockResolvedValue({ ...rawCourse(), is_published: false });
       await expect(service.getCourseProgress(student, 'c1')).rejects.toThrow(NotFoundException);
     });

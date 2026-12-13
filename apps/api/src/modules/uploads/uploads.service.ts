@@ -42,6 +42,7 @@ const withOwners = {
   submission: { select: { id: true } },
   course_module_image: { select: { id: true } },
   course_module_file: { select: { id: true } },
+  course_cover: { select: { id: true } },
 } as const;
 type UploadWithOwners = UploadRecord & {
   lesson_video: { id: string } | null;
@@ -49,6 +50,7 @@ type UploadWithOwners = UploadRecord & {
   submission: { id: string } | null;
   course_module_image: { id: string } | null;
   course_module_file: { id: string } | null;
+  course_cover: { id: string } | null;
 };
 
 const isAttached = (upload: UploadWithOwners): boolean =>
@@ -56,7 +58,8 @@ const isAttached = (upload: UploadWithOwners): boolean =>
   upload.lesson_material !== null ||
   upload.submission !== null ||
   upload.course_module_image !== null ||
-  upload.course_module_file !== null;
+  upload.course_module_file !== null ||
+  upload.course_cover !== null;
 
 /** Staff upload course media; students only their assignment videos (smaller limit). */
 function uploadLimits(user: AuthUser): {

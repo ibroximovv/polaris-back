@@ -237,7 +237,8 @@ GET /courses/public/gid-tayyorlash        ← slug yoki id
   "title": "Gid tayyorlash kursi",
   "subtitle": "8 modul, amaliy vazifalar va sertifikat",
   "description": "Kurs haqida batafsil...",
-  "cover_url": "https://cdn.polaris.uz/cover.jpg",
+  "cover_url": "https://media.polaris.uz/uploads/2026/12/cover.jpg?X-Amz-...",
+  "cover": { "upload_id": "5e6f...", "file_name": "cover.jpg", "mime_type": "image/jpeg", "size": 120400, "url": "https://media.polaris.uz/uploads/2026/12/cover.jpg?X-Amz-...", "url_expires_at": "..." },
   "learning_outcomes": ["Shahar bo'ylab ekskursiya o'tkazish", "Turistlar bilan ingliz tilida muloqot"],
   "test_weight": 70,
   "certificate_min_score": 60,
@@ -888,8 +889,8 @@ Admin oddiy admin yoki super-admin hisobini tahrirlay olmaydi (`403`), o'z rolin
 Fayllar (rasm, video, pdf...) avval `POST /uploads` orqali yuklanadi (8-bo'lim), keyin bu yerga `upload_id` bilan beriladi.
 
 ```http
-POST   /courses        { title, slug?, subtitle?, description?, cover_url?, price?, installment_months?: number[], learning_outcomes?: string[], test_weight?, certificate_min_score?, is_published? }
-PATCH  /courses/{id}
+POST   /courses        { title, slug?, subtitle?, description?, cover_upload_id? | cover_url?, price?, installment_months?: number[], learning_outcomes?: string[], test_weight?, certificate_min_score?, is_published? }
+PATCH  /courses/{id}   { ...; cover_upload_id: yangi id = almashtirish, null = o'chirish; cover_url = havola (yuklangan muqova o'chadi) }
 DELETE /courses/{id}
 
 POST   /modules        { course_id, title, description?, image_upload_id, file_upload_ids?: string[], position? }

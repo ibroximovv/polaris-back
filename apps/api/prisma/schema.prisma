@@ -88,6 +88,7 @@ model Upload {
   submission          Submission?
   course_module_image CourseModule?
   course_module_file  CourseModuleFile?
+  course_cover        Course?
 
   @@index([status, created_at])
   @@map("uploads")
@@ -105,7 +106,10 @@ model Course {
   /// One-line summary for the home page.
   subtitle              String?
   description           String?
+  /// External cover link; ignored in responses while `cover_upload_id` is set.
   cover_url             String?
+  /// Cover image from /uploads (replaces `cover_url`).
+  cover_upload_id       String?  @unique @db.Uuid
   /// Price in UZS (so'm); 0 = free. Payme takes the amount in tiyin (price * 100).
   price                 Decimal  @default(0) @db.Decimal(12, 2)
   /// "What you will learn" bullet points, in display order.
@@ -121,6 +125,7 @@ model Course {
   created_at            DateTime @default(now())
   updated_at            DateTime @updatedAt
 
+  cover             Upload?           @relation(fields: [cover_upload_id], references: [id], onDelete: Restrict)
   modules           CourseModule[]
   certificates      Certificate[]
   orders            Order[]

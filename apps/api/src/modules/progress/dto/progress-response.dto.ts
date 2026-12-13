@@ -75,16 +75,17 @@ class CourseProgressTotalsDto {
   @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true }) last_activity_at!: string | null;
 }
 
-export class CourseProgressDto extends CourseProgressTotalsDto implements CourseProgress {
-  @ApiProperty({ format: 'uuid' }) course_id!: string;
-  @ApiProperty({ format: 'uuid' }) user_id!: string;
-  @ApiProperty({ type: [ModuleProgressDto] }) modules!: ModuleProgressDto[];
-}
-
 class StudentRefDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() full_name!: string;
   @ApiProperty() phone!: string;
+}
+
+export class CourseProgressDto extends CourseProgressTotalsDto implements CourseProgress {
+  @ApiProperty({ format: 'uuid' }) course_id!: string;
+  @ApiProperty({ format: 'uuid' }) user_id!: string;
+  @ApiProperty({ type: StudentRefDto, description: 'The student whose progress this is' }) user!: StudentRefDto;
+  @ApiProperty({ type: [ModuleProgressDto] }) modules!: ModuleProgressDto[];
 }
 
 export class CourseStudentProgressDto extends CourseProgressTotalsDto implements CourseStudentProgress {

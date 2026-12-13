@@ -326,14 +326,27 @@ export class ProgressService {
   /** Progress of `userId` in a course. Students see only published courses. */
   async getCourseProgress(viewer: AuthUser, courseId: string, userId: string = viewer.id): Promise<CourseProgress> {
     await this.assertCourseAccess(viewer, courseId, userId);
-    const modules = await this.getOrderedCourse(courseId);
-    const [lessonRecords, moduleRecords] = await this.findUserRecords(userId, courseId);
+    const [modules, user, [lessonRecords, moduleRecords]] = await Promise.all([
+      this.getOrderedCourse(courseId),
+      this.findStudentRef(userId),
+      this.findUserRecords(userId, courseId),
+    ]);
     const { totals, modules: moduleProgress } = buildCourseProgress(
       modules,
       [...lessonRecords.values()],
       [...moduleRecords.values()],
     );
-    return { course_id: courseId, user_id: userId, ...totals, modules: moduleProgress };
+    return { course_id: courseId, user_id: userId, user, ...totals, modules: moduleProgress };
+  }
+
+  /** Name and phone of a student, for pages that show whose progress it is. */
+  private async findStudentRef(userId: string): Promise<CourseProgress['user']> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, full_name: true, phone: true },
+    });
+    if (!user) throw new NotFoundException(`User #${userId} not found`);
+    return user;
   }
 
   /** Admin: every student who started the course, with their totals. */
