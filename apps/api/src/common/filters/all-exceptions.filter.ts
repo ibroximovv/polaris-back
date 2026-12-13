@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import type { ApiErrorResponse } from '@nestjs-template/types';
 import type { Request, Response } from 'express';
+import { describeStorageError, isStorageDown } from '../../storage/storage-errors';
 import { REQUEST_ID_HEADER } from '../logger/request-logger.middleware';
 
 /**
@@ -48,6 +49,16 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return { status_code: statusCode, error, message, ...base };
     }
 
+    // A dependency (MinIO) is down or misconfigured: a retry may work, so 503 rather than 500.
+    if (isStorageDown(exception)) {
+      return {
+        status_code: HttpStatus.SERVICE_UNAVAILABLE,
+        error: 'Service Unavailable',
+        message: 'Service is temporarily unavailable, try again later',
+        ...base,
+      };
+    }
+
     return {
       status_code: HttpStatus.INTERNAL_SERVER_ERROR,
       error: 'Internal Server Error',
@@ -74,6 +85,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
   }
 
   private describe(exception: unknown): string {
+    if (isStorageDown(exception)) return describeStorageError(exception);
     return exception instanceof Error ? exception.message : String(exception);
   }
 }

@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { Client } from 'minio';
 import { envs, type Envs } from '../config/envs';
 import { generateFileName } from '../upload/multer.config';
+import { describeStorageError, storageErrorCode } from './storage-errors';
 
 export const MINIO_CLIENTS = Symbol('MINIO_CLIENTS');
 
@@ -73,17 +74,68 @@ export class StorageService implements OnModuleInit {
   private readonly logger = new Logger(StorageService.name);
   readonly bucket = envs.MINIO_BUCKET;
 
+  /** Settled once the bucket is known to exist; reset after a failure so the next write tries again. */
+  private bucketReady: Promise<void> | null = null;
+
   constructor(@Inject(MINIO_CLIENTS) private readonly clients: MinioClients) {}
 
   /** Creates the bucket when missing. MinIO being down must not stop the API from starting. */
   async onModuleInit(): Promise<void> {
     try {
-      if (!(await this.clients.internal.bucketExists(this.bucket))) {
-        await this.clients.internal.makeBucket(this.bucket, envs.MINIO_REGION);
-        this.logger.log(`Created bucket "${this.bucket}"`);
-      }
+      await this.ensureBucket();
     } catch (error) {
-      this.logger.warn(`MinIO is not reachable, file storage will fail until it is: ${errorMessage(error)}`);
+      this.logger.warn(`MinIO is not reachable, will retry on the next upload: ${describeStorageError(error)}`);
+    }
+  }
+
+  /**
+   * Makes sure the bucket exists. MinIO often starts after the API (docker compose, reboots), so a
+   * failed check is not remembered: every write retries it until it succeeds once.
+   */
+  ensureBucket(): Promise<void> {
+    this.bucketReady ??= this.createBucketIfMissing().catch((error: unknown) => {
+      this.bucketReady = null;
+      throw error;
+    });
+    return this.bucketReady;
+  }
+
+  /** Live check for the health endpoint: MinIO answers and the bucket exists. Never throws. */
+  async isHealthy(timeoutMs = HEALTH_TIMEOUT_MS): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), timeoutMs);
+    });
+    const check = this.clients.internal.bucketExists(this.bucket).then(
+      (exists) => exists,
+      () => false,
+    );
+    try {
+      return await Promise.race([check, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async createBucketIfMissing(): Promise<void> {
+    if (await this.clients.internal.bucketExists(this.bucket)) return;
+    try {
+      await this.clients.internal.makeBucket(this.bucket, envs.MINIO_REGION);
+      this.logger.log(`Created bucket "${this.bucket}"`);
+    } catch (error) {
+      // Another API instance created it in the meantime.
+      if (storageErrorCode(error) !== 'BucketAlreadyOwnedByYou') throw error;
+    }
+  }
+
+  /** Runs a write after the bucket check; a vanished bucket is re-created on the next write. */
+  private async write<T>(run: () => Promise<T>): Promise<T> {
+    await this.ensureBucket();
+    try {
+      return await run();
+    } catch (error) {
+      if (storageErrorCode(error) === 'NoSuchBucket') this.bucketReady = null;
+      throw error;
     }
   }
 
@@ -93,11 +145,13 @@ export class StorageService implements OnModuleInit {
   }
 
   async uploadFile(key: string, filePath: string, mimeType: string): Promise<void> {
-    await this.clients.internal.fPutObject(this.bucket, key, filePath, { 'Content-Type': mimeType });
+    await this.write(() => this.clients.internal.fPutObject(this.bucket, key, filePath, { 'Content-Type': mimeType }));
   }
 
   /** Presigned POST form: the browser uploads straight to MinIO, limited to this key, type and size. */
   async createUploadForm(key: string, mimeType: string, maxSize: number): Promise<UploadForm> {
+    // Signing works offline, but the browser's POST would fail on a missing bucket.
+    await this.ensureBucket();
     const expiresAt = new Date(Date.now() + envs.STORAGE_UPLOAD_EXPIRES_IN * 1000);
     const policy = this.clients.public.newPostPolicy();
     policy.setBucket(this.bucket);
@@ -136,7 +190,9 @@ export class StorageService implements OnModuleInit {
 
   /** Starts a multipart upload; returns the S3 upload id. */
   initMultipart(key: string, mimeType: string): Promise<string> {
-    return this.clients.internal.initiateNewMultipartUpload(this.bucket, key, { 'Content-Type': mimeType });
+    return this.write(() =>
+      this.clients.internal.initiateNewMultipartUpload(this.bucket, key, { 'Content-Type': mimeType }),
+    );
   }
 
   /** Signed PUT link for one part (1-based). The response ETag header must be kept by the client. */
@@ -164,7 +220,7 @@ export class StorageService implements OnModuleInit {
     try {
       await this.clients.internal.abortMultipartUpload(this.bucket, key, uploadId);
     } catch (error) {
-      this.logger.warn(`Could not abort multipart upload of "${key}": ${errorMessage(error)}`);
+      this.logger.warn(`Could not abort multipart upload of "${key}": ${describeStorageError(error)}`);
     }
   }
 
@@ -196,7 +252,7 @@ export class StorageService implements OnModuleInit {
     try {
       await this.remove(await this.listKeys(prefix));
     } catch (error) {
-      this.logger.warn(`Could not clean up "${prefix}": ${errorMessage(error)}`);
+      this.logger.warn(`Could not clean up "${prefix}": ${describeStorageError(error)}`);
     }
   }
 
@@ -206,19 +262,14 @@ export class StorageService implements OnModuleInit {
     try {
       await this.clients.internal.removeObjects(this.bucket, keys);
     } catch (error) {
-      this.logger.warn(`Could not delete ${keys.length} object(s) from "${this.bucket}": ${errorMessage(error)}`);
+      this.logger.warn(`Could not delete ${keys.length} object(s) from "${this.bucket}": ${describeStorageError(error)}`);
     }
   }
 }
 
-/** Connection failures come as an AggregateError with an empty message; fall back to its code. */
-function errorMessage(error: unknown): string {
-  if (!(error instanceof Error)) return String(error);
-  const code = (error as { code?: unknown }).code;
-  return error.message || (typeof code === 'string' ? code : error.name);
-}
+const HEALTH_TIMEOUT_MS = 3000;
 
 function isNotFound(error: unknown): boolean {
-  const code = (error as { code?: unknown } | null)?.code;
+  const code = storageErrorCode(error);
   return code === 'NotFound' || code === 'NoSuchKey';
 }

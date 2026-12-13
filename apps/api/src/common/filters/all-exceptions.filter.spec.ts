@@ -57,4 +57,17 @@ describe('AllExceptionsFilter', () => {
       expect.stringContaining('Error: connection refused'),
     );
   });
+
+  it('answers 503 when file storage is down and logs what to check', () => {
+    const logSpy = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { host, res } = createHost();
+
+    filter.catch(Object.assign(new AggregateError([], ''), { code: 'ECONNREFUSED' }), host);
+
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ status_code: 503, error: 'Service Unavailable' }),
+    );
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('MINIO_ENDPOINT'), expect.anything());
+  });
 });

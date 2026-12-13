@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  Logger,
   NotFoundException,
   PayloadTooLargeException,
   ServiceUnavailableException,
@@ -407,6 +408,15 @@ describe('UploadsService', () => {
       storage.completeMultipart.mockRejectedValue(new Error('InvalidPart'));
       await expect(service.completeMultipart(student, 'mp1', [{ part_number: 1, etag: 'x' }])).rejects.toThrow(
         BadRequestException,
+      );
+    });
+
+    it('reports MinIO being down as 503, not as bad parts', async () => {
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      prisma.upload.findUnique.mockResolvedValue(pending());
+      storage.completeMultipart.mockRejectedValue(Object.assign(new AggregateError([], ''), { code: 'ECONNREFUSED' }));
+      await expect(service.completeMultipart(student, 'mp1', [{ part_number: 1, etag: 'x' }])).rejects.toThrow(
+        ServiceUnavailableException,
       );
     });
 

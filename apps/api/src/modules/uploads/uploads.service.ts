@@ -19,6 +19,7 @@ import type {
 } from '@nestjs-template/types';
 import { envs } from '../../config/envs';
 import { PrismaService } from '../../prisma/prisma.service';
+import { describeStorageError, isStorageDown } from '../../storage/storage-errors';
 import { type SignedUrl, StorageService } from '../../storage/storage.service';
 import { decodeOriginalName, isMimeTypeAllowed } from '../../upload/multer.config';
 import type { AuthUser } from '../auth/auth.types';
@@ -99,7 +100,7 @@ export class UploadsService {
         try {
           await this.storage.uploadFile(key, file.path, file.mimetype);
         } catch (error) {
-          this.logger.error(`Upload to storage failed: ${error instanceof Error ? error.message : String(error)}`);
+          this.logger.error(`Upload to storage failed: ${describeStorageError(error)}`);
           throw new ServiceUnavailableException('File storage is unavailable, try again later');
         }
         stored.push({ key, file });
@@ -139,7 +140,7 @@ export class UploadsService {
     try {
       form = await this.storage.createUploadForm(key, dto.mime_type, maxSize);
     } catch (error) {
-      this.logger.error(`Presigning failed: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.error(`Presigning failed: ${describeStorageError(error)}`);
       throw new ServiceUnavailableException('File storage is unavailable, try again later');
     }
     const record = await this.prisma.upload.create({
@@ -253,7 +254,7 @@ export class UploadsService {
     try {
       multipartId = await this.storage.initMultipart(key, dto.mime_type);
     } catch (error) {
-      this.logger.error(`Multipart init failed: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.error(`Multipart init failed: ${describeStorageError(error)}`);
       throw new ServiceUnavailableException('File storage is unavailable, try again later');
     }
     const record = await this.prisma.upload.create({
@@ -312,9 +313,12 @@ export class UploadsService {
         })),
       );
     } catch (error) {
-      throw new BadRequestException(
-        `Could not join the parts: ${error instanceof Error ? error.message : String(error)}. Check the part numbers and ETags`,
-      );
+      if (isStorageDown(error)) {
+        this.logger.error(`Multipart complete failed: ${describeStorageError(error)}`);
+        throw new ServiceUnavailableException('File storage is unavailable, try again later');
+      }
+      const reason = error instanceof Error && error.message ? error.message : String(error);
+      throw new BadRequestException(`Could not join the parts: ${reason}. Check the part numbers and ETags`);
     }
     const stored = await this.storage.stat(upload.object_key);
     if (!stored) throw new BadRequestException(`The file of upload #${id} is missing after completion`);
