@@ -334,7 +334,7 @@ osilib qolgan video tekshiruvlarini qayta navbatga qo'yadi va sertifikatlarni qa
 | ----- | --------------- |
 | `api` start'da `Invalid environment configuration` deb to'xtaydi | Xabarda qaysi o'zgaruvchi noto'g'ri yozilgan. `.env.production` ni tuzating |
 | `migrate` `Exited (1)` | `docker compose ... logs migrate`. Ko'pincha `POSTGRES_PASSWORD` noto'g'ri yoki baza hali tayyor emas |
-| Fayl amallari `503 File storage is unavailable` | MinIO ishlamayapti: `docker compose ... logs minio` |
+| Fayl amallari `503 File storage is unavailable` | 1) `curl -s http://127.0.0.1:3000/api/health`: `"storage": "down"` bo'lsa API MinIO'ga ulana olmayapti. 2) API logida sabab va nimani tekshirish yozilgan: `docker compose ... logs api \| grep -iE "storage\|minio"` (PM2: `pm2 logs`). Masalan `ECONNREFUSED (MinIO is not running ...)` → `docker compose ... logs minio`, MinIO'ni ishga tushiring; `InvalidAccessKeyId` / `SignatureDoesNotMatch` → `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` MinIO'dagi `MINIO_ROOT_*` bilan bir xil emas; `NoSuchBucket` / `AccessDenied` → `MINIO_BUCKET` va foydalanuvchi huquqi. MinIO qayta ishlagach API'ni qayta ishga tushirish shart emas: bucket keyingi yuklashda o'zi tekshiriladi va yaratiladi |
 | Video havolasi brauzerda `SignatureDoesNotMatch` | `MINIO_PUBLIC_URL` nginx domeniga mos emas yoki nginx `Host` header'ini o'zgartirgan |
 | `hls_status: FAILED` | Admin `POST /api/v1/lessons/:id/video/hls` bilan qayta ishga tushiradi. Xato matni `lesson_videos.hls_error` da |
 | Loglarda `ECONNREFUSED ...:6379` ko'p | Redis ishlamayapti. API ishlayveradi, lekin cron, HLS va video tekshiruvi to'xtaydi |

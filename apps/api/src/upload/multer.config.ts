@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { extname } from 'node:path';
-import { UnsupportedMediaTypeException } from '@nestjs/common';
+import { Logger, ServiceUnavailableException, UnsupportedMediaTypeException } from '@nestjs/common';
 import type { MulterOptions } from '@nestjs/platform-express/multer/interfaces/multer-options.interface';
 import { diskStorage } from 'multer';
 import { envs, type Envs } from '../config/envs';
+
+const logger = new Logger('Upload');
 
 type UploadEnvs = Pick<
   Envs,
@@ -41,7 +43,15 @@ export function createMulterOptions(config: UploadEnvs = envs): MulterOptions {
   return {
     storage: diskStorage({
       destination: (_req, _file, cb) => {
-        mkdirSync(config.UPLOAD_DIR, { recursive: true });
+        // A throw here escapes multer's stream handling; hand the error to multer instead.
+        try {
+          mkdirSync(config.UPLOAD_DIR, { recursive: true });
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          logger.error(`Upload folder UPLOAD_DIR="${config.UPLOAD_DIR}" is not usable: ${reason}`);
+          cb(new ServiceUnavailableException('File upload is unavailable, try again later'), '');
+          return;
+        }
         cb(null, config.UPLOAD_DIR);
       },
       filename: (_req, file, cb) => cb(null, generateFileName(file.originalname)),

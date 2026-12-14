@@ -7,6 +7,7 @@ import { envs } from '../config/envs';
 import { JobsModule } from '../jobs/jobs.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { AppThrottlerGuard, throttlerOptions } from '../security/rate-limit';
+import { StorageModule } from '../storage/storage.module';
 import { AppRouterModule } from '../router';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -14,7 +15,7 @@ import { HealthController } from './health.controller';
 
 @Module({
   // Feature modules are registered in src/router/index.ts, not here.
-  imports: [ThrottlerModule.forRoot(throttlerOptions()), PrismaModule, JobsModule, AppRouterModule],
+  imports: [ThrottlerModule.forRoot(throttlerOptions()), PrismaModule, JobsModule, StorageModule, AppRouterModule],
   controllers: [AppController, HealthController],
   providers: [
     AppService,

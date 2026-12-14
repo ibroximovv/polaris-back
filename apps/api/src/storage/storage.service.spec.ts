@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { createMinioClients, MINIO_CLIENTS, StorageService } from './storage.service';
 
@@ -18,11 +19,18 @@ describe('StorageService', () => {
     statObject: jest.fn(),
     presignedGetObject: jest.fn(),
     removeObjects: jest.fn(),
+    initiateNewMultipartUpload: jest.fn(),
   };
   let service: StorageService;
+  const connectionRefused = (): Error => Object.assign(new AggregateError([], ''), { code: 'ECONNREFUSED' });
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    // clearAllMocks keeps implementations: reset the ones tests change.
+    client.bucketExists.mockReset().mockResolvedValue(true);
+    client.makeBucket.mockReset().mockResolvedValue(undefined);
+    client.fPutObject.mockReset().mockResolvedValue(undefined);
     const moduleRef = await Test.createTestingModule({
       providers: [StorageService, { provide: MINIO_CLIENTS, useValue: { internal: client, public: client } }],
     }).compile();
@@ -37,8 +45,69 @@ describe('StorageService', () => {
     });
 
     it('does not throw when MinIO is down', async () => {
-      client.bucketExists.mockRejectedValue(Object.assign(new AggregateError([], ''), { code: 'ECONNREFUSED' }));
+      client.bucketExists.mockRejectedValue(connectionRefused());
       await expect(service.onModuleInit()).resolves.toBeUndefined();
+    });
+  });
+
+  describe('bucket check before writes', () => {
+    it('retries on the next write when MinIO was down at startup', async () => {
+      client.bucketExists.mockRejectedValueOnce(connectionRefused()).mockResolvedValueOnce(false);
+      await service.onModuleInit();
+
+      await service.uploadFile('k', '/tmp/f', 'image/png');
+
+      expect(client.makeBucket).toHaveBeenCalledWith(service.bucket, expect.any(String));
+      expect(client.fPutObject).toHaveBeenCalled();
+    });
+
+    it('checks the bucket only once while it exists', async () => {
+      await service.uploadFile('a', '/tmp/a', 'image/png');
+      await service.uploadFile('b', '/tmp/b', 'image/png');
+      expect(client.bucketExists).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails the write without calling MinIO when the bucket check fails', async () => {
+      client.bucketExists.mockRejectedValue(connectionRefused());
+      await expect(service.uploadFile('k', '/tmp/f', 'image/png')).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+      expect(client.fPutObject).not.toHaveBeenCalled();
+    });
+
+    it('re-checks the bucket after a NoSuchBucket error', async () => {
+      client.fPutObject.mockRejectedValueOnce(Object.assign(new Error('gone'), { code: 'NoSuchBucket' }));
+      await expect(service.uploadFile('k', '/tmp/f', 'image/png')).rejects.toThrow('gone');
+      await service.uploadFile('k', '/tmp/f', 'image/png');
+      expect(client.bucketExists).toHaveBeenCalledTimes(2);
+    });
+
+    it('treats a bucket created meanwhile by another instance as ready', async () => {
+      client.bucketExists.mockResolvedValue(false);
+      client.makeBucket.mockRejectedValue(Object.assign(new Error('owned'), { code: 'BucketAlreadyOwnedByYou' }));
+      await expect(service.ensureBucket()).resolves.toBeUndefined();
+    });
+
+    it('checks the bucket before starting a multipart upload', async () => {
+      client.initiateNewMultipartUpload.mockResolvedValue('mp-1');
+      await expect(service.initMultipart('k', 'video/mp4')).resolves.toBe('mp-1');
+      expect(client.bucketExists).toHaveBeenCalled();
+    });
+  });
+
+  describe('isHealthy', () => {
+    it('is true when the bucket exists', async () => {
+      await expect(service.isHealthy()).resolves.toBe(true);
+    });
+
+    it('is false when MinIO is down or the bucket is missing', async () => {
+      client.bucketExists.mockRejectedValueOnce(connectionRefused());
+      await expect(service.isHealthy()).resolves.toBe(false);
+      client.bucketExists.mockResolvedValueOnce(false);
+      await expect(service.isHealthy()).resolves.toBe(false);
+    });
+
+    it('is false when MinIO does not answer in time', async () => {
+      client.bucketExists.mockReturnValueOnce(new Promise(() => undefined));
+      await expect(service.isHealthy(10)).resolves.toBe(false);
     });
   });
 

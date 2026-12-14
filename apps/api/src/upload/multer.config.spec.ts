@@ -1,4 +1,5 @@
-import { UnsupportedMediaTypeException } from '@nestjs/common';
+import { join } from 'node:path';
+import { Logger, ServiceUnavailableException, UnsupportedMediaTypeException } from '@nestjs/common';
 import type { Request } from 'express';
 import { createMulterOptions, decodeOriginalName, generateFileName, isMimeTypeAllowed } from './multer.config';
 
@@ -44,6 +45,24 @@ describe('createMulterOptions', () => {
     const cb = jest.fn();
     options.fileFilter?.({} as Request, { mimetype: 'image/png' } as Express.Multer.File, cb);
     expect(cb).toHaveBeenCalledWith(null, true);
+  });
+
+  it('answers 503 instead of crashing when the upload folder cannot be created', () => {
+    const logError = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    // A folder inside a regular file can never be created.
+    const broken = createMulterOptions({
+      UPLOAD_DIR: join(__filename, 'uploads'),
+      UPLOAD_MAX_FILE_SIZE_MB: 2,
+      UPLOAD_MAX_FILES: 3,
+      UPLOAD_ALLOWED_MIME_TYPES: [],
+    });
+    const storage = broken.storage as unknown as {
+      getDestination: (req: Request, file: Express.Multer.File, cb: (error: Error | null, dir: string) => void) => void;
+    };
+    const cb = jest.fn();
+    expect(() => storage.getDestination({} as Request, {} as Express.Multer.File, cb)).not.toThrow();
+    expect(cb).toHaveBeenCalledWith(expect.any(ServiceUnavailableException), '');
+    logError.mockRestore();
   });
 });
 
