@@ -10,7 +10,10 @@ export interface Course {
   /** One-line summary for the home page. */
   subtitle: string | null;
   description: string | null;
+  /** Cover to show: the signed link of the uploaded cover (`cover`), otherwise the external link. */
   cover_url: string | null;
+  /** Cover uploaded through POST /uploads (`cover_upload_id`); null when it is a link or missing. */
+  cover: MediaFile | null;
   /** Price in UZS (so'm); 0 = free. */
   price: number;
   /** "What you will learn" bullet points, in display order. */
@@ -353,6 +356,8 @@ export interface CourseProgressTotals {
 export interface CourseProgress extends CourseProgressTotals {
   course_id: string;
   user_id: string;
+  /** The student whose progress this is (admin pages opened by link need the name). */
+  user: { id: string; full_name: string; phone: string };
   modules: ModuleProgress[];
 }
 

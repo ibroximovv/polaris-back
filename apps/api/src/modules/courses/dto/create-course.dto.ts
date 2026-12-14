@@ -11,6 +11,7 @@ import {
   IsOptional,
   IsString,
   IsUrl,
+  IsUUID,
   Matches,
   Max,
   MaxLength,
@@ -80,6 +81,17 @@ export class CreateCourseDto {
   @IsOptional()
   @IsUrl()
   cover_url?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description:
+      'Cover image uploaded through POST /uploads (replaces cover_url). On update: a new id replaces the cover, null removes it',
+  })
+  @IsOptional()
+  @IsUUID()
+  cover_upload_id?: string | null;
 
   @ApiPropertyOptional({
     default: 0,

@@ -145,7 +145,7 @@ Bir nechta API instance ishlatilsa socket.io uchun Redis adapter kerak bo'ladi (
 | Talaba | `GET /progress/courses/:courseId/stats` — test statistikasi |
 | Talaba | `GET /progress/lessons/:lessonId`, `GET /tests/:id/attempts/me` |
 | Admin | `GET /progress/courses/:courseId/students` — kursni boshlagan barcha talabalar (qidiruv, sahifalash) |
-| Admin | `GET /progress/courses/:courseId/students/:userId` va `.../stats` — talabaning to'liq ko'rinishi va statistikasi |
+| Admin | `GET /progress/courses/:courseId/students/:userId` va `.../stats` — talabaning to'liq ko'rinishi (javobda `user: { id, full_name, phone }`) va statistikasi |
 | Admin | `GET /tests/:id/attempts/users/:userId` — talabaning test urinishlari |
 
 ## Hali qilinmagan (PDF'dagi boshqa bloklar)

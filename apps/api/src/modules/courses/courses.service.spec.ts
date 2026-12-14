@@ -14,6 +14,7 @@ const record: CourseRecord = {
   subtitle: null,
   description: null,
   cover_url: null,
+  cover_upload_id: null,
   price: new Prisma.Decimal('1500000.50'),
   learning_outcomes: ['Lead a city tour'],
   test_weight: 70,
@@ -28,7 +29,7 @@ const admin: AuthUser = { id: 'a1', role: 'ADMIN' };
 const query = { page: 1, limit: 20, sort_order: 'desc' as const };
 
 describe('CoursesService', () => {
-  const uploads = { toMediaFile: jest.fn() };
+  const uploads = { toMediaFile: jest.fn(), getAttachable: jest.fn(), deleteUploads: jest.fn() };
   const prisma = {
     course: {
       findMany: jest.fn(),
@@ -82,7 +83,7 @@ describe('CoursesService', () => {
       prisma.course.findMany.mockResolvedValue([record]);
       prisma.course.count.mockResolvedValue(1);
       await service.findAllFor(admin, query);
-      expect(prisma.course.findMany.mock.calls[0][0]).not.toHaveProperty('where');
+      expect(prisma.course.findMany.mock.calls[0][0].where).toEqual({});
     });
 
     it('rejects an unsupported sort field', async () => {
@@ -180,6 +181,100 @@ describe('CoursesService', () => {
       expect(prisma.course.findMany.mock.calls[0][0].where).toEqual({
         is_published: true,
       });
+    });
+  });
+
+  describe('cover image', () => {
+    const coverUpload = { id: 'cv1' };
+    const coverFile = { upload_id: 'cv1', url: 'http://signed/cover.jpg' };
+
+    beforeEach(() => {
+      uploads.toMediaFile.mockResolvedValue(coverFile);
+      uploads.getAttachable.mockResolvedValue(coverUpload);
+    });
+
+    it('shows the uploaded cover in lists, signed, as cover and cover_url', async () => {
+      prisma.course.findMany.mockResolvedValue([{ ...record, cover_url: 'http://old', cover: coverUpload }]);
+      prisma.course.count.mockResolvedValue(1);
+      const result = await service.findPublished(query);
+      expect(result.data[0]).toMatchObject({ cover: coverFile, cover_url: 'http://signed/cover.jpg' });
+      expect(prisma.course.findMany.mock.calls[0][0].include).toEqual({ cover: true });
+    });
+
+    it('keeps the external link when there is no uploaded cover', async () => {
+      prisma.course.findMany.mockResolvedValue([{ ...record, cover_url: 'http://cdn/c.jpg', cover: null }]);
+      prisma.course.count.mockResolvedValue(1);
+      const result = await service.findPublished(query);
+      expect(result.data[0]).toMatchObject({ cover: null, cover_url: 'http://cdn/c.jpg' });
+    });
+
+    it('creates a course with an uploaded cover image', async () => {
+      prisma.course.create.mockResolvedValue({ ...record, cover_upload_id: 'cv1', cover: coverUpload });
+      const result = await service.create({ title: 'Guide course', cover_upload_id: 'cv1' });
+      expect(uploads.getAttachable).toHaveBeenCalledWith('cv1', 'image');
+      expect(prisma.course.create).toHaveBeenCalledWith({
+        data: { title: 'Guide course', cover_upload_id: 'cv1', cover_url: null },
+        include: { cover: true },
+      });
+      expect(result.cover).toEqual(coverFile);
+    });
+
+    it('rejects a cover upload and a cover link in one request', async () => {
+      await expect(service.create({ title: 'T', cover_upload_id: 'cv1', cover_url: 'http://cdn/c.jpg' })).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(prisma.course.create).not.toHaveBeenCalled();
+    });
+
+    it('replaces the uploaded cover and deletes the old upload', async () => {
+      prisma.course.findUnique.mockResolvedValue({ ...record, cover_upload_id: 'old', cover: { id: 'old' } });
+      prisma.course.update.mockResolvedValue({ ...record, cover_upload_id: 'cv1', cover: coverUpload });
+      await service.update('c1', { cover_upload_id: 'cv1' });
+      expect(uploads.getAttachable).toHaveBeenCalledWith('cv1', 'image');
+      expect(prisma.course.update).toHaveBeenCalledWith({
+        where: { id: 'c1' },
+        data: { cover_upload_id: 'cv1', cover_url: null },
+        include: { cover: true },
+      });
+      expect(uploads.deleteUploads).toHaveBeenCalledWith(['old']);
+    });
+
+    it('removes the uploaded cover with null', async () => {
+      prisma.course.findUnique.mockResolvedValue({ ...record, cover_upload_id: 'old', cover: { id: 'old' } });
+      prisma.course.update.mockResolvedValue({ ...record, cover: null });
+      const result = await service.update('c1', { cover_upload_id: null });
+      expect(prisma.course.update.mock.calls[0][0].data).toEqual({ cover_upload_id: null });
+      expect(uploads.deleteUploads).toHaveBeenCalledWith(['old']);
+      expect(result.cover).toBeNull();
+    });
+
+    it('drops the uploaded cover when a link is sent instead', async () => {
+      prisma.course.findUnique.mockResolvedValue({ ...record, cover_upload_id: 'old', cover: { id: 'old' } });
+      prisma.course.update.mockResolvedValue({ ...record, cover_url: 'http://cdn/c.jpg', cover: null });
+      await service.update('c1', { cover_url: 'http://cdn/c.jpg' });
+      expect(prisma.course.update.mock.calls[0][0].data).toEqual({ cover_url: 'http://cdn/c.jpg', cover_upload_id: null });
+      expect(uploads.deleteUploads).toHaveBeenCalledWith(['old']);
+    });
+
+    it('keeps the cover on an unrelated update', async () => {
+      prisma.course.findUnique.mockResolvedValue({ ...record, cover_upload_id: 'cv1', cover: coverUpload });
+      prisma.course.update.mockResolvedValue({ ...record, cover_upload_id: 'cv1', cover: coverUpload });
+      await service.update('c1', { title: 'New', cover_upload_id: 'cv1' });
+      expect(uploads.getAttachable).not.toHaveBeenCalled();
+      expect(prisma.course.update.mock.calls[0][0].data).toEqual({ title: 'New' });
+      expect(uploads.deleteUploads).toHaveBeenCalledWith([]);
+    });
+
+    it('throws NotFoundException when updating an unknown course', async () => {
+      prisma.course.findUnique.mockResolvedValue(null);
+      await expect(service.update('nope', { title: 'X' })).rejects.toThrow(new NotFoundException('Course #nope not found'));
+    });
+
+    it('deletes the uploaded cover with the course', async () => {
+      prisma.course.findUnique.mockResolvedValue({ ...record, cover_upload_id: 'cv1', cover: coverUpload });
+      await service.remove('c1');
+      expect(prisma.course.delete).toHaveBeenCalledWith({ where: { id: 'c1' } });
+      expect(uploads.deleteUploads).toHaveBeenCalledWith(['cv1']);
     });
   });
 

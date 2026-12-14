@@ -17,7 +17,14 @@ export class CourseDto implements Course {
   @ApiProperty() title!: string;
   @ApiPropertyOptional({ type: String, nullable: true }) subtitle!: string | null;
   @ApiPropertyOptional({ type: String, nullable: true }) description!: string | null;
-  @ApiPropertyOptional({ type: String, nullable: true }) cover_url!: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: 'Cover to show: the signed link of the uploaded cover, otherwise the external link',
+  })
+  cover_url!: string | null;
+  @ApiPropertyOptional({ type: MediaFileDto, nullable: true, description: 'Uploaded cover image (cover_upload_id)' })
+  cover!: MediaFileDto | null;
   @ApiProperty({
     example: 1500000,
     description: "Price in UZS (so'm); 0 = free",
